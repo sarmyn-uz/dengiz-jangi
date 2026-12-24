@@ -28,8 +28,8 @@ Sinash uchun ikkita brauzer oynasi oching: birida xona oching, ikkinchisida kodn
 `server/` yoki `docs/js/rules.js` o'zgarsa, Render'da qo'lda **Manual Deploy → Deploy latest commit** bosing:
 repo ochiq havola orqali ulangan, shuning uchun server o'zi yangilanmaydi.
 
-Ixtiyoriy: Render'da `BOT_TOKEN` o'zgaruvchisi berilsa, o'yinchi ismi Telegram imzosi bilan tekshiriladi.
-Tokenni hech qachon kodga yozmang.
+Render'da `BOT_TOKEN` o'zgaruvchisi kerak: server ishga tushganda botning `/start` javobini o'zi ulaydi
+(`server/bot.js`) va o'yinchi ismini Telegram imzosi bilan tekshiradi. Tokenni hech qachon kodga yozmang.
 
 ## Bepul Render cheklovlari
 

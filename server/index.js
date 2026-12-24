@@ -6,11 +6,12 @@ import { randomBytes, randomInt } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { Game } from './game.js';
 import { verifyInitData } from './telegram.js';
+import { WEBHOOK_PATH, registerWebhook, replyTo, validSecret } from './bot.js';
 
 const WEB = fileURLToPath(new URL('../docs', import.meta.url));
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png',
+  '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg',
 };
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // adashtiradigan 0/O, 1/I/L yo'q
 const MAX_ROOMS = 2000;
@@ -29,6 +30,7 @@ export function createServer({ botToken = '', awayMs = 120_000 } = {}) {
     if (path === '/health') {
       return res.writeHead(200, { 'content-type': 'text/plain', 'access-control-allow-origin': '*' }).end('ok');
     }
+    if (path === WEBHOOK_PATH) return webhook(req, res);
     const file = normalize(join(WEB, path === '/' ? 'index.html' : path));
     if (!file.startsWith(WEB + sep)) return res.writeHead(403).end();
     try {
@@ -41,6 +43,23 @@ export function createServer({ botToken = '', awayMs = 120_000 } = {}) {
       res.writeHead(404).end('404');
     }
   });
+
+  async function webhook(req, res) {
+    if (req.method !== 'POST' || !botToken || !validSecret(botToken, req.headers['x-telegram-bot-api-secret-token'])) {
+      return res.writeHead(403).end();
+    }
+    let reply = null;
+    try {
+      let body = '';
+      for await (const chunk of req) {
+        body += chunk;
+        if (body.length > 1e6) return res.writeHead(413).end();
+      }
+      reply = replyTo(JSON.parse(body));
+    } catch { /* yaroqsiz xabar: 200 qaytaramiz, Telegram qayta yubormasin */ }
+    if (!reply) return res.writeHead(200).end();
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(reply));
+  }
 
   const wss = new WebSocketServer({ server, maxPayload: 8192 });
   const send = (ws, msg) => ws?.readyState === 1 && ws.send(JSON.stringify(msg));
@@ -204,5 +223,9 @@ export function createServer({ botToken = '', awayMs = 120_000 } = {}) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = process.env.PORT || 3000;
-  createServer({ botToken: process.env.BOT_TOKEN }).server.listen(port, () => console.log(`http://localhost:${port}`));
+  const { BOT_TOKEN, RENDER_EXTERNAL_URL } = process.env;
+  createServer({ botToken: BOT_TOKEN }).server.listen(port, () => {
+    console.log(`http://localhost:${port}`);
+    if (BOT_TOKEN && RENDER_EXTERNAL_URL) registerWebhook(BOT_TOKEN, RENDER_EXTERNAL_URL);
+  });
 }
