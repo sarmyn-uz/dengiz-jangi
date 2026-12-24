@@ -12,7 +12,9 @@ Do‘stingiz bilan ikki kishilik o‘yin:
 2. Havolani do‘stingizga yuboring.
 3. Kemalarni joylang va navbat bilan oting.
 
-Nishonga tegsangiz, yana otasiz. Raqibning 10 ta kemasini birinchi bo‘lib cho‘ktirgan yutadi.`;
+Nishonga tegsangiz, yana otasiz. Raqibning 10 ta kemasini birinchi bo‘lib cho‘ktirgan yutadi.
+
+Sherik topilmasa, kompyuter bilan mashq qiling.`;
 
 const secretFor = (token) => createHash('sha256').update(`webhook:${token}`).digest('hex');
 

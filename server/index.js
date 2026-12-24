@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { randomBytes, randomInt } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { Game } from './game.js';
-import { BADGES, REACTIONS, REACT_COOLDOWN } from '../docs/js/rules.js';
+import { CAPTAIN, aim } from './captain.js';
+import { BADGES, REACTIONS, REACT_COOLDOWN, randomFleet } from '../docs/js/rules.js';
 import { verifyInitData } from './telegram.js';
 import { WEBHOOK_PATH, registerWebhook, replyTo, validSecret } from './bot.js';
 
@@ -25,7 +26,7 @@ const cleanName = (raw) => {
   return [...name].slice(0, 20).join('');
 };
 
-export function createServer({ botToken = '', awayMs = 120_000, store = null, devLogin = false } = {}) {
+export function createServer({ botToken = '', awayMs = 120_000, store = null, devLogin = false, botMs = 1300 } = {}) {
   const rooms = new Map();
 
   const server = http.createServer(async (req, res) => {
@@ -74,6 +75,34 @@ export function createServer({ botToken = '', awayMs = 120_000, store = null, de
 
   function broadcast(room) {
     for (const p of room.game.players) send(p.ws, { t: 'state', code: room.code, ...room.game.view(p) });
+    captainTurn(room);
+  }
+
+  // ---------- kompyuterga qarshi o'yin: room.bot, natijasi hech qayerga yozilmaydi ----------
+  const human = (room) => room.game.other(room.bot);
+
+  function captainTurn(room) {
+    const { game, bot } = room;
+    if (!bot || room.timer || game.turn !== bot || !human(room)?.online) return;
+    room.timer = setTimeout(() => {
+      room.timer = null;
+      // odam uzilib qolsa kutamiz, qaytganda broadcast yana chaqiradi
+      if (game.turn !== bot || !human(room)?.online) return;
+      const { x, y } = aim(game.view(bot).foe);
+      game.shoot(bot, x, y);
+      if (game.phase === 'finished') captainReact(room, ['smug', 'salute'], 1);
+      else if (game.last.result === 'sunk') captainReact(room, ['smug', 'laugh'], 0.35);
+      broadcast(room);
+    }, botMs * (1 + Math.random() * 0.6));
+    room.timer.unref();
+  }
+
+  function captainReact(room, moods, chance) {
+    const now = Date.now();
+    if (Math.random() >= chance || now - (room.bot.reactedAt ?? 0) < botMs * 3) return;
+    room.bot.reactedAt = now;
+    const i = REACTIONS.indexOf(moods[Math.floor(Math.random() * moods.length)]);
+    setTimeout(() => send(human(room)?.ws, { t: 'react', i }), botMs).unref();
   }
 
   // Baza ishlamay qolsa ham o'yin to'xtamasligi kerak.
@@ -130,7 +159,7 @@ export function createServer({ botToken = '', awayMs = 120_000, store = null, de
   function armAway(room, p) {
     clearTimeout(p.away);
     const { game } = room;
-    if (p.online || p.left || !['placing', 'battle'].includes(game.phase)) return;
+    if (room.bot || p.online || p.left || !['placing', 'battle'].includes(game.phase)) return;
     p.away = setTimeout(() => {
       if (p.online || !game.players.includes(p) || !game.other(p)?.online) return;
       if (!['placing', 'battle'].includes(game.phase)) return;
@@ -208,6 +237,17 @@ export function createServer({ botToken = '', awayMs = 120_000, store = null, de
       handlers.leave(ws);
       enter(ws, newRoom(), who);
     },
+    async practice(ws, m) {
+      if (rooms.size >= MAX_ROOMS) return send(ws, { t: 'error', code: 'busy' });
+      const who = await identity(ws, m);
+      if (ws.readyState !== 1) return;
+      handlers.leave(ws);
+      const room = newRoom();
+      room.bot = room.game.add({ ...CAPTAIN, token: null, ws: null, online: true });
+      enter(ws, room, who);
+      room.game.place(room.bot, randomFleet());
+      broadcast(room);
+    },
     async join(ws, m) {
       const who = await identity(ws, m);
       if (ws.readyState !== 1) return;
@@ -221,7 +261,7 @@ export function createServer({ botToken = '', awayMs = 120_000, store = null, de
     },
     resume(ws, m) {
       const room = rooms.get(String(m.code).toUpperCase());
-      const p = room?.game.players.find((q) => q.token === m.token && !q.left);
+      const p = room?.game.players.find((q) => !q.bot && q.token === m.token && !q.left);
       if (!p) return send(ws, { t: 'error', code: 'no_session' });
       attach(ws, room, p);
     },
@@ -231,12 +271,20 @@ export function createServer({ botToken = '', awayMs = 120_000, store = null, de
     shoot(ws, m) {
       if (!ws.room) return;
       if (ws.room.game.shoot(ws.player, m.x, m.y)) {
+        const { bot, game } = ws.room;
+        if (bot && game.phase === 'finished') captainReact(ws.room, ['salute'], 1);
+        else if (bot && game.last.result === 'sunk') captainReact(ws.room, ['angry', 'shock', 'cry'], 0.4);
         broadcast(ws.room);
         settle(ws.room);
       } else send(ws, { t: 'state', code: ws.room.code, ...ws.room.game.view(ws.player) });
     },
     rematch(ws) {
-      if (ws.room?.game.rematch(ws.player)) broadcast(ws.room);
+      if (!ws.room) return;
+      const { game, bot } = ws.room;
+      if (bot) game.rematch(bot);
+      if (!game.rematch(ws.player)) return;
+      if (bot) game.place(bot, randomFleet());
+      broadcast(ws.room);
     },
     react(ws, m) {
       const { room, player } = ws;
@@ -246,6 +294,7 @@ export function createServer({ botToken = '', awayMs = 120_000, store = null, de
       if (now - (player.reactedAt ?? 0) < REACT_COOLDOWN * 0.8) return;
       player.reactedAt = now;
       send(room.game.other(player)?.ws, { t: 'react', i: m.i });
+      if (room.bot) captainReact(room, ['salute', 'laugh', 'smug'], 0.6);
     },
     leave(ws) {
       const { room, player } = ws;
@@ -255,6 +304,10 @@ export function createServer({ botToken = '', awayMs = 120_000, store = null, de
       player.online = false;
       clearTimeout(player.away);
       room.game.leave(player);
+      if (room.bot) {
+        clearTimeout(room.timer);
+        return rooms.delete(room.code);
+      }
       if (room.game.players.every((p) => p.left)) rooms.delete(room.code);
       else broadcast(room);
       settle(room);
@@ -297,7 +350,7 @@ export function createServer({ botToken = '', awayMs = 120_000, store = null, de
       }
     }
     for (const [code, room] of rooms) {
-      if (room.game.players.some((p) => p.online)) room.touched = Date.now();
+      if (room.game.players.some((p) => p.online && !p.bot)) room.touched = Date.now();
       else if (Date.now() - room.touched > ROOM_TTL) rooms.delete(code);
     }
   }, 30_000);

@@ -8,9 +8,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@500;700;800&family=Alegreya:wght@800;900&display=swap">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
-<script type="module" src="js/app.js?v=4"></script>
+<script type="module" src="js/app.js?v=5"></script>
 </head>
 <body data-screen="home">
 <div id="net" class="net" role="status" hidden></div>
@@ -24,7 +24,10 @@
       <input id="code" maxlength="6" placeholder="Xona kodi" aria-label="Xona kodi" autocomplete="off" autocapitalize="characters" spellcheck="false">
       <button class="btn sea">Kirish</button>
     </form>
-    <button id="openTop" class="btn sea">Reyting</button>
+    <div class="join">
+      <button id="practice" class="btn sea">Kompyuter bilan</button>
+      <button id="openTop" class="btn sea">Reyting</button>
+    </div>
     <a class="credit" href="https://opengameart.org/content/ocean-music-pack" target="_blank" rel="noopener">Musiqa: leohpaz, CC BY 4.0</a>
   </div>
 </main>
@@ -106,7 +109,7 @@
 <div id="tray" class="tray" role="group" aria-label="Reaksiyalar" hidden></div>
 
 <dialog id="confirm">
-  <p>Chiqsangiz, g‘alaba raqibga yoziladi.</p>
+  <p id="confirmText">Chiqsangiz, g‘alaba raqibga yoziladi.</p>
   <form method="dialog" class="row">
     <button class="btn plain" value="no">Qolish</button>
     <button class="btn red" value="yes">Chiqish</button>

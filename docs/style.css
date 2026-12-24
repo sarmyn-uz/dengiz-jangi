@@ -51,6 +51,7 @@ body[data-screen=placing] #placing, body[data-screen=battle] #battle { display: 
 .stack { width: 100%; max-width: 330px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .row { display: flex; gap: 12px; justify-content: center; }
 .join { display: flex; gap: 10px; }
+#practice { flex: 1; padding-inline: 10px; }
 
 .btn {
   font: inherit; font-weight: 800; font-size: 19px; line-height: 1.1; color: var(--paper);

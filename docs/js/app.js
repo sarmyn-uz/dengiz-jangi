@@ -197,6 +197,7 @@ function renderPlacing(s, prev) {
   $('placeTitle').textContent = ready ? 'Tayyorsiz!' : 'Kemalarni joylang';
   $('placeHint').textContent = !s.foe.online ? `${s.foe.name} aloqada emas, kutyapmiz…`
     : ready ? `${s.foe.name} kemalarini joylayapti…`
+    : s.foe.bot ? 'Suring yoki burish uchun ustiga bosing. Mashq o‘yini reytingga ta’sir qilmaydi.'
     : s.foe.ready ? `${s.foe.name} tayyor, sizni kutyapti.`
     : 'Suring yoki burish uchun ustiga bosing.';
 }
@@ -265,6 +266,7 @@ function renderFleet(sunk) {
 
 // ---------- tugmalar ----------
 $('create').onclick = () => { request({ t: 'create' }); };
+$('practice').onclick = () => { request({ t: 'practice' }); };
 $('joinForm').onsubmit = (e) => {
   e.preventDefault();
   const code = $('code').value.trim().toUpperCase();
@@ -466,7 +468,10 @@ function leave() {
 }
 function askLeave() {
   if (screen === 'profile' || screen === 'top') show('home');
-  else if (state?.phase === 'battle') $('confirm').showModal();
+  else if (state?.phase === 'battle') {
+    $('confirmText').textContent = state.foe.bot ? 'O‘yin tugamadi. Baribir chiqasizmi?' : 'Chiqsangiz, g‘alaba raqibga yoziladi.';
+    $('confirm').showModal();
+  }
   else leave();
 }
 $('leave').onclick = $('exit').onclick = askLeave;

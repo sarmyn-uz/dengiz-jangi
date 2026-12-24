@@ -138,7 +138,7 @@ export class Game {
       },
       foe: foe && {
         name: foe.name, avatar: foe.avatar, rating: foe.rating, wins: foe.wins, rematch: foe.rematch, ready: !!foe.ships,
-        online: !!foe.online, left: foe.left,
+        online: !!foe.online, left: foe.left, bot: !!foe.bot,
         ships: (foe.ships ?? []).filter((s) => s.hits === s.len || this.phase === 'finished').map(clean),
         shots: foe.shots.join(''),
       },

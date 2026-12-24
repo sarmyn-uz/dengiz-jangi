@@ -20,6 +20,7 @@ Profil va reytingni lokal sinash: `npm run dev`, so'ng `http://localhost:3000/?d
 - `docs/` — sahifa (HTML, CSS, JS, Canvas). Yig'ish (build) kerak emas.
 - `docs/js/rules.js` — kema joylash qoidalari, server ham shuni ishlatadi.
 - `server/game.js` — o'yin mantig'i. `view()` o'yinchiga faqat ko'rishi mumkin bo'lgan holatni beradi.
+- `server/captain.js` — kompyuter raqib («Kapitan»). U faqat odam raqib ko'radigan ma'lumotdan foydalanadi, natija yozilmaydi.
 - `server/store.js` — profil, statistika va reyting (Postgres). Jadvallar o'zi yaratiladi.
 - `server/index.js` — HTTP, WebSocket va xonalar (xotirada saqlanadi).
 
