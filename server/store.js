@@ -40,10 +40,50 @@ create table if not exists arsenal (
   best_streak int not null default 0
 );
 create index if not exists arsenal_top on arsenal (rating desc, wins desc) where games > 0;
+create table if not exists trio (
+  id bigint primary key references players(id),
+  rating int not null default 1000,
+  games int not null default 0,
+  wins int not null default 0,
+  shots int not null default 0,
+  hits int not null default 0,
+  sunk int not null default 0,
+  streak int not null default 0,
+  best_streak int not null default 0
+);
+create index if not exists trio_top on trio (rating desc, wins desc) where games > 0;
+create table if not exists trio_games (
+  id bigserial primary key,
+  at timestamptz not null default now(),
+  mode text not null,
+  players bigint[] not null,
+  deltas int[] not null
+);
+create index if not exists trio_games_players on trio_games using gin (players);
+create table if not exists team (
+  id bigint primary key references players(id),
+  rating int not null default 1000,
+  games int not null default 0,
+  wins int not null default 0,
+  shots int not null default 0,
+  hits int not null default 0,
+  sunk int not null default 0,
+  streak int not null default 0,
+  best_streak int not null default 0
+);
+create index if not exists team_top on team (rating desc, wins desc) where games > 0;
+create table if not exists team_games (
+  id bigserial primary key,
+  at timestamptz not null default now(),
+  mode text not null,
+  players bigint[] not null, -- avval ikki g'olib, keyin ikki mag'lub
+  deltas int[] not null
+);
+create index if not exists team_games_players on team_games using gin (players);
 `;
 
-// Klassik reyting players jadvalining o'zida, Arsenalniki alohida.
-const TABLE = { classic: 'players', arsenal: 'arsenal' };
+// Klassik reyting players jadvalining o'zida, Arsenal, uch kishilik va 2 vs 2 (ikkala rejimi birga) alohida.
+const TABLE = { classic: 'players', arsenal: 'arsenal', trio: 'trio', team: 'team' };
 const K = 32;
 const FLOOR = 100;
 // Bir xil juftlik kuniga shuncha o'yindan keyin reyting olmaydi (kelishib ball yig'ishga qarshi).
@@ -104,6 +144,21 @@ export class Store {
   }
 
   async recent(id, mode = 'classic', limit = 6) {
+    if (mode === 'trio') {
+      const { rows } = await this.db.query(
+        `select g.at, array_position(g.players, $1::bigint) as place, g.deltas[array_position(g.players, $1::bigint)] as delta,
+           (select json_agg(json_build_object('name', p.name, 'avatar', p.avatar) order by array_position(g.players, p.id)) from players p where p.id = any(g.players) and p.id <> $1) as foes
+         from trio_games g where g.players @> array[$1::bigint] order by g.id desc limit $2`, [id, limit]);
+      return rows.map((r) => ({ at: new Date(r.at).getTime(), won: r.place === 1, place: r.place, delta: r.delta, name: r.foes.map((f) => f.name).join(', '), avatar: r.foes[0].avatar }));
+    }
+    if (mode === 'team') {
+      const { rows } = await this.db.query(
+        `with mine as (select *, array_position(players, $1::bigint) as i from team_games where players @> array[$1::bigint] order by id desc limit $2)
+         select g.at, g.i <= 2 as won, g.deltas[g.i] as delta, a.name as a, b.name as b, a.avatar from mine g
+         join players a on a.id = g.players[case when g.i <= 2 then 3 else 1 end] join players b on b.id = g.players[case when g.i <= 2 then 4 else 2 end]
+         order by g.id desc`, [id, limit]);
+      return rows.map((r) => ({ at: new Date(r.at).getTime(), won: r.won, delta: r.delta, name: `${r.a}, ${r.b}`, avatar: r.avatar }));
+    }
     const { rows } = await this.db.query(
       `select g.at, g.winner = $1 as won, case when g.winner = $1 then g.win_delta else g.lose_delta end as delta, o.name, o.avatar
        from games g join players o on o.id = case when g.winner = $1 then g.loser else g.winner end
@@ -118,6 +173,61 @@ export class Store {
     return rows.map((r) => ({ ...r, id: Number(r.id) }));
   }
 
+  save(query, table, p, won, delta) {
+    return query(
+      `update ${table} set rating = rating + $2, games = games + 1, wins = wins + $3, shots = shots + $4, hits = hits + $5, sunk = sunk + $6,
+       streak = case when $3 = 1 then streak + 1 else 0 end,
+       best_streak = greatest(best_streak, case when $3 = 1 then streak + 1 else 0 end)
+       where id = $1`, [p.id, delta, won, p.shots, p.hits, p.sunk]);
+  }
+
+  // Uch kishilik: players o'rin bo'yicha. Har kim o'zidan pastdagini yutgan hisoblanadi, har juftlik yarim ball beradi.
+  async recordTrio({ players, mode }) {
+    const ids = players.map((p) => p.id);
+    return this.db.tx(async (query) => {
+      await query('insert into trio (id) select id from players where id = any($1::bigint[]) order by id on conflict do nothing', [ids]);
+      const { rows } = await query('select id, rating from trio where id = any($1::bigint[]) order by id for update', [ids]);
+      const rating = ids.map((id) => rows.find((r) => Number(r.id) === id).rating);
+      const deltas = [0, 0, 0];
+      for (const [i, j] of [[0, 1], [0, 2], [1, 2]]) {
+        const played = await query(`select count(*)::int as n from trio_games where at > now() - interval '1 day' and players @> array[$1::bigint, $2::bigint]`, [ids[i], ids[j]]);
+        if (played.rows[0].n >= PAIR_LIMIT) continue;
+        const d = Math.max(1, Math.round(elo(rating[i], rating[j]).win / 2));
+        deltas[i] += d;
+        deltas[j] -= d;
+      }
+      deltas.forEach((d, i) => (deltas[i] = Math.max(d, Math.min(0, FLOOR - rating[i]))));
+      for (const [i, p] of players.entries()) await this.save(query, 'trio', p, i ? 0 : 1, deltas[i]);
+      await query('insert into trio_games (mode, players, deltas) values ($1, $2::bigint[], $3::int[])', [mode, ids, deltas]);
+      return deltas.map((delta, i) => ({ delta, rating: rating[i] + delta }));
+    });
+  }
+
+  // 2 vs 2: players — avval g'oliblar. Har bir raqib bilan juftlik yarim ball. Tashlab ketgan (left) g'alaba olmaydi.
+  async recordTeam({ players, mode }) {
+    const ids = players.map((p) => p.id);
+    return this.db.tx(async (query) => {
+      await query('insert into team (id) select id from players where id = any($1::bigint[]) order by id on conflict do nothing', [ids]);
+      const { rows } = await query('select id, rating from team where id = any($1::bigint[]) order by id for update', [ids]);
+      const rating = ids.map((id) => rows.find((r) => Number(r.id) === id).rating);
+      const deltas = [0, 0, 0, 0];
+      for (const [i, j] of [[0, 2], [0, 3], [1, 2], [1, 3]]) {
+        const played = await query(
+          `select count(*)::int as n from team_games where at > now() - interval '1 day' and players @> array[$1::bigint, $2::bigint]
+           and (array_position(players, $1::bigint) <= 2) <> (array_position(players, $2::bigint) <= 2)`, [ids[i], ids[j]]);
+        if (played.rows[0].n >= PAIR_LIMIT) continue;
+        const d = Math.max(1, Math.round(elo(rating[i], rating[j]).win / 2));
+        deltas[i] += d;
+        deltas[j] -= d;
+      }
+      const won = (i) => i < 2 && !players[i].left;
+      deltas.forEach((d, i) => (deltas[i] = i < 2 && !won(i) ? 0 : Math.max(d, Math.min(0, FLOOR - rating[i]))));
+      for (const [i, p] of players.entries()) await this.save(query, 'team', p, won(i) ? 1 : 0, deltas[i]);
+      await query('insert into team_games (mode, players, deltas) values ($1, $2::bigint[], $3::int[])', [mode, ids, deltas]);
+      return deltas.map((delta, i) => ({ delta, rating: rating[i] + delta }));
+    });
+  }
+
   // winner/loser: { id, shots, hits, sunk }
   async record({ winner, loser, reason, mode = 'classic' }) {
     const table = TABLE[mode];
@@ -130,13 +240,8 @@ export class Store {
         `select count(*)::int as n from games where mode = $3 and at > now() - interval '1 day'
          and ((winner = $1 and loser = $2) or (winner = $2 and loser = $1))`, [winner.id, loser.id, mode]);
       const d = played.rows[0].n < PAIR_LIMIT ? elo(rating(winner.id), rating(loser.id)) : { win: 0, lose: 0 };
-      const save = (p, won, delta) => query(
-        `update ${table} set rating = rating + $2, games = games + 1, wins = wins + $3, shots = shots + $4, hits = hits + $5, sunk = sunk + $6,
-         streak = case when $3 = 1 then streak + 1 else 0 end,
-         best_streak = greatest(best_streak, case when $3 = 1 then streak + 1 else 0 end)
-         where id = $1`, [p.id, delta, won, p.shots, p.hits, p.sunk]);
-      await save(winner, 1, d.win);
-      await save(loser, 0, d.lose);
+      await this.save(query, table, winner, 1, d.win);
+      await this.save(query, table, loser, 0, d.lose);
       await query('insert into games (winner, loser, reason, win_delta, lose_delta, mode) values ($1, $2, $3, $4, $5, $6)',
         [winner.id, loser.id, reason, d.win, d.lose, mode]);
       return { win: d.win, lose: d.lose, winnerRating: rating(winner.id) + d.win, loserRating: rating(loser.id) + d.lose };

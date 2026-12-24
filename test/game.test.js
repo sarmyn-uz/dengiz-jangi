@@ -127,7 +127,7 @@ test('WebSocket orqali to‘liq o‘yin, qayta ulanish, uzilish', async (t) => {
   for (const i of [99, -1, '0', null]) b.send({ t: 'react', i });
   b.send({ t: 'react', i: 5 });
   assert.equal((await a.until((m) => m.t === 'react')).i, 5);
-  assert.deepEqual(b.msgs.filter((m) => m.t === 'react'), [{ t: 'react', i: 1 }]);
+  assert.deepEqual(b.msgs.filter((m) => m.t === 'react'), [{ t: 'react', i: 1, from: 0 }]);
   assert.equal(a.msgs.filter((m) => m.t === 'react').length, 1);
 
   b.ws.close();

@@ -59,10 +59,10 @@ test('mashq o‘yini: oxirigacha, revansh, uzilish, reytingga yozilmaydi', async
   const { token } = c.msgs.find((m) => m.t === 'joined');
   c.send({ t: 'place', ships: randomFleet() });
   await c.until((m) => m.phase === 'battle');
-  const room = rooms.get(s.code);
+  const room = rooms.get(s.code), bot = room.game.players.find((p) => p.bot);
 
   // aloqa uzilsa kapitan kutadi, g'alaba yozib ketmaydi
-  room.game.turn = room.bot;
+  room.game.turn = bot;
   c.ws.terminate();
   await new Promise((r) => setTimeout(r, 40));
   const frozen = room.game.shotNo;
@@ -73,10 +73,10 @@ test('mashq o‘yini: oxirigacha, revansh, uzilish, reytingga yozilmaydi', async
   c.send({ t: 'resume', code: s.code, token });
   await c.until((m) => m.last && m.last.no > frozen);
 
-  const cells = room.game.players.find((p) => p === room.bot).ships.flatMap(shipCells);
+  const cells = room.game.players.find((p) => p === bot).ships.flatMap(shipCells);
   while (room.game.phase === 'battle') {
-    if (room.game.turn !== room.bot) {
-      const [x, y] = cells.find(([a, b]) => room.bot.shots[b * 10 + a] === '.');
+    if (room.game.turn !== bot) {
+      const [x, y] = cells.find(([a, b]) => bot.shots[b * 10 + a] === '.');
       c.send({ t: 'shoot', x, y });
     }
     await new Promise((r) => setTimeout(r, 5));

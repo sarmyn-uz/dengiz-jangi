@@ -14,7 +14,7 @@ Do‘stingiz bilan ikki kishilik o‘yin:
 
 Nishonga tegsangiz, yana otasiz. Raqibning 10 ta kemasini birinchi bo‘lib cho‘ktirgan yutadi.
 
-Sherik topilmasa, kompyuter bilan mashq qiling.`;
+Uch kishi bo‘lib, 2 vs 2 jamoa bo‘lib yoki tasodifiy raqib bilan ham o‘ynash mumkin. Sherik topilmasa, Kapitan bilan mashq qiling.`;
 
 const secretFor = (token) => createHash('sha256').update(`webhook:${token}`).digest('hex');
 

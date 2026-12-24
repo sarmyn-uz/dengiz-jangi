@@ -27,6 +27,7 @@ test('tasodifiy raqib', async (t) => {
   assert.equal(c.s.phase, 'waiting', 'boshqa rejim');
   d.send({ t: 'create' }); await wait(40);
   assert.equal(d.s.open, false);
+  a.send({ t: 'ping' }); // band kompyuterda ham jim sanalmasin
   b.send({ t: 'find' }); await wait(40);
   assert.deepEqual([a.s.phase, b.s.phase, a.s.foe.name, a.s.code === b.s.code], ['placing', 'placing', 'o2', true]);
   assert.equal(d.s.phase, 'waiting', 'do‘st uchun xonaga begona tushmaydi');

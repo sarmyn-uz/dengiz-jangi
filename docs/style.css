@@ -112,7 +112,7 @@ input::placeholder { color: var(--soft); text-transform: none; font-weight: 500;
 @keyframes shake {
   20% { transform: translate(-4px, 2px); } 45% { transform: translate(3px, -2px); } 70% { transform: translate(-2px, -1px); }
 }
-.status { font: 800 25px/1.1 var(--serif); min-height: 38px; padding: 5px 8px; color: var(--soft); }
+.status { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font: 800 25px/1.1 var(--serif); min-height: 38px; padding: 5px 8px; color: var(--soft); }
 .status.mine { color: var(--ink); }
 .status.bad { color: var(--red); }
 
@@ -149,9 +149,62 @@ body[data-screen=home] #leave, body:not([data-screen=home]) #meChip { display: n
 .pics [aria-checked=false] canvas { filter: saturate(.35) brightness(1.15) opacity(.6); }
 @media (max-height: 640px) {
   .view { padding-top: 48px; } 
-  .desk .stack { gap: 8px; padding-top: 16px; padding-bottom: calc(2px + env(safe-area-inset-bottom)); }
+  .pics canvas { height: 46px; } .pics span { display: none; } .pics button { padding-bottom: 4px; }
+  .desk .stack { gap: 7px; padding-top: 16px; padding-bottom: calc(2px + env(safe-area-inset-bottom)); }
   #home .btn { min-height: 46px; } #home .join .btn { font-size: 17px; white-space: nowrap; } #home #create, #home #find { min-height: 54px; font-size: 19px; }
 }
+
+/* uch kishilik */
+.crew:not([hidden]) ~ #radar { height: min(22vh, 200px); }
+#homeSize { max-width: none; }
+#homeSize button { min-height: 40px; }
+.crew { list-style: none; padding: 0; display: flex; justify-content: center; gap: 8px; width: 100%; max-width: 360px; }
+.crew li { flex: 1; min-width: 0; display: grid; justify-items: center; gap: 4px; font-weight: 700; font-size: 16px; }
+.crew span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crew i { width: 48px; height: 48px; border: 2px dashed var(--soft); border-radius: 50%; }
+.crew .empty { color: var(--soft); font-weight: 500; }
+.foe {
+  display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 52px; padding: 3px 8px 3px 5px; text-align: left;
+  font: inherit; line-height: 1.15; color: var(--ink); background: #f4f5f1; border: 1.5px solid var(--ink); border-radius: 4px 3px 5px 3px; cursor: pointer; touch-action: manipulation;
+}
+.foe[aria-pressed=true] { background: var(--ink); color: var(--paper); }
+.foe[aria-pressed=true] .who span { color: #c3ced0; }
+.foe.turn { box-shadow: 0 0 0 2.5px #e0a63f; }
+.foe:disabled { opacity: .5; cursor: default; }
+.foe.dead b { text-decoration: line-through; text-decoration-color: var(--red); text-decoration-thickness: 2px; }
+.ranks { list-style: none; padding: 0; display: grid; gap: 3px; font-size: 17px; line-height: 1.2; }
+.ranks li { display: flex; gap: 6px; }
+.ranks b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.ranks .me b { font-weight: 800; }
+.ranks span { font-weight: 800; font-variant-numeric: lining-nums tabular-nums; }
+.ranks .down { color: var(--red); }
+@media (max-height: 640px) { .foe { min-height: 46px; } #homeSize button { min-height: 36px; } .ranks { font-size: 15px; gap: 1px; } }
+
+/* 2 vs 2: baland dengiz chapda, o'zimizniki va qurollar o'ngda, jamoalar pastda */
+.modes button { white-space: nowrap; }
+.pairs li:nth-child(3) { border-left: 1.5px solid var(--ink); padding-left: 8px; }
+.crew button { display: grid; justify-items: center; gap: 4px; max-width: 100%; padding: 0; font: inherit; color: var(--ink); background: none; border: 0; cursor: pointer; }
+.crew button i { border-color: var(--ink); }
+.team #placeBoard { width: min(100%, max(200px, (var(--vh) - 250px) / 1.384)); }
+body.team[data-screen=battle] #battle { display: grid; grid-template-columns: auto auto; justify-content: center; align-content: center; justify-items: center; }
+.team #status, .team #foesBox, .team #resultBox { grid-column: 1 / -1; }
+.team #battle { --side: clamp(80px, 24vw, 112px); --sea: min(100vw - 32px - var(--side), 480px - 32px - var(--side), max(200px, (var(--vh) - 236px) / 1.384)); }
+.team #foeBoard { grid-column: 1; grid-row: 2 / span 2; width: var(--sea); }
+.team .bottom { display: contents; }
+.team #myBoard { grid-column: 2; grid-row: 2; width: var(--side); align-self: start; }
+.team #weapons { grid-column: 2; grid-row: 3; flex-direction: column; justify-content: flex-end; width: var(--side); min-width: 0; align-self: end; }
+.team .weapons button { flex: none; height: 44px; }
+.team #foesBox { width: 100%; max-width: calc(var(--sea) + var(--side) + 8px); grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.team #resultBox { width: 100%; max-width: 340px; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: center; }
+@media (max-height: 640px) { body.team[data-screen=battle] #battle { gap: 6px 8px; padding-block: 44px 6px; } }
+@media (max-height: 640px) { .team #waiting { gap: 12px; } .team #waitTitle { font-size: 27px; } }
+.squad h3 { font-size: 17px; border-bottom: 2.5px solid #4f8792; padding-bottom: 2px; margin-bottom: 2px; }
+.squad.them h3 { border-color: var(--red); }
+.team small { font-size: 15px; font-weight: 500; color: var(--soft); white-space: nowrap; }
+.mate { display: flex; align-items: center; gap: 6px; padding: 2px 4px; border-radius: 4px; line-height: 1.15; }
+.mate b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mate.turn { box-shadow: 0 0 0 2px #e0a63f; }
+.mate.gone { opacity: .45; }
 
 /* to'plam yig'ish */
 .budget { font: 800 22px/1.1 var(--serif); font-variant-numeric: lining-nums; }
@@ -235,7 +288,7 @@ body[data-screen=home] #leave, body:not([data-screen=home]) #meChip { display: n
   background: #f4f5f1; border: 1.5px solid var(--ink); border-radius: 50%;
   animation: bubble 2s both;
 }
-.bubble.mine { width: 72px; height: 72px; }
+.bubble.mine, .bubble.small { width: 72px; height: 72px; }
 @keyframes bubble {
   0% { opacity: 0; transform: translateY(18px) scale(.5); } 10% { opacity: 1; transform: scale(1.08); }
   16%, 80% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-22px); }

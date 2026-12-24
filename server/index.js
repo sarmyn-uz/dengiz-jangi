@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { randomBytes, randomInt } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { Game } from './game.js';
-import { CAPTAIN, KITS, aim, pickWeapon } from './captain.js';
+import { CREW, KITS, aim, pickFoe, pickWeapon } from './captain.js';
 import { BADGES, REACTIONS, REACT_COOLDOWN, layFlak, layMines, randomFleet } from '../docs/js/rules.js';
 import { verifyInitData } from './telegram.js';
 import { WEBHOOK_PATH, registerWebhook, replyTo, validSecret } from './bot.js';
@@ -74,46 +74,63 @@ export function createServer({ botToken = '', awayMs = 120_000, store = null, de
   const send = (ws, msg) => ws?.readyState === 1 && ws.send(JSON.stringify(msg));
 
   function broadcast(room) {
+    captainPlace(room);
     for (const p of room.game.players) send(p.ws, { t: 'state', code: room.code, open: !!room.open, ...room.game.view(p) });
     captainTurn(room);
   }
 
-  // ---------- kompyuterga qarshi o'yin: room.bot, natijasi hech qayerga yozilmaydi ----------
-  const human = (room) => room.game.other(room.bot);
+  // ---------- kompyuter raqiblar: p.bot. Ular bor o'yin natijasi hech qayerga yozilmaydi ----------
+  const people = (room) => room.game.players.filter((p) => !p.bot && !p.left);
 
   function captainTurn(room) {
-    const { game, bot } = room;
-    if (!bot || room.timer || game.turn !== bot || !human(room)?.online) return;
+    const { game } = room;
+    const ready = () => game.turn?.bot && people(room).some((p) => p.online);
+    if (room.timer || !ready()) return;
+    // odamlar yutqazib bo'lgan bo'lsa, kapitanlarning o'zaro jangini kutib o'tirmaymiz
+    if (!game.alive().some((p) => !p.bot)) {
+      const floats = (q) => q.ships.filter((s) => s.hits < s.len).length;
+      game.finish(game.alive().sort((p, q) => floats(q) - floats(p))[0], 'sunk');
+      return broadcast(room);
+    }
     room.timer = setTimeout(() => {
       room.timer = null;
       // odam uzilib qolsa kutamiz, qaytganda broadcast yana chaqiradi
-      if (game.turn !== bot || !human(room)?.online) return;
-      const view = game.view(bot);
-      const weapon = pickWeapon(view);
-      if (!weapon || !game.use(bot, weapon)) {
-        const { x, y } = aim(view.foe);
-        game.shoot(bot, x, y);
+      if (!ready()) return;
+      const bot = game.turn, view = game.view(bot), { me } = view, foe = game.teams ? view.foe : pickFoe(view.foes);
+      const weapon = pickWeapon({ me, foe });
+      if (!weapon || !game.use(bot, { ...weapon, at: foe.seat })) {
+        const { x, y } = aim(foe);
+        game.shoot(bot, x, y, foe.seat);
       }
-      if (game.phase === 'finished') captainReact(room, ['smug', 'salute'], 1);
-      else if (game.last.result === 'sunk') captainReact(room, ['smug', 'laugh'], 0.35);
+      if (game.winner === bot || game.winner?.crew?.includes(bot)) captainReact(room, bot, ['smug', 'salute'], 1);
+      else if (game.last.result === 'sunk') captainReact(room, bot, ['smug', 'laugh'], 0.35);
       broadcast(room);
     }, botMs * (1 + Math.random() * 0.6));
     room.timer.unref();
   }
 
-  function captainPlace({ game, bot }) {
-    const ships = randomFleet();
-    const kit = KITS[randomInt(KITS.length)];
-    game.place(bot, ships, kit, layMines(kit.mine, ships), layFlak(kit.flak));
+  function captainPlace({ game }) {
+    for (const bot of game.players) {
+      if (!bot.bot || bot.ships || game.phase !== 'placing') continue;
+      const ships = bot.draft?.ships ?? randomFleet();
+      const kit = KITS[randomInt(KITS.length)];
+      game.place(bot, ships, kit, layMines(kit.mine, ships, [], game.rows, game.teams && game.mate(bot).draft), layFlak(kit.flak, game.rows));
+    }
   }
 
-  function captainReact(room, moods, chance) {
-    const now = Date.now();
-    if (Math.random() >= chance || now - (room.bot.reactedAt ?? 0) < botMs * 3) return;
-    room.bot.reactedAt = now;
-    const i = REACTIONS.indexOf(moods[Math.floor(Math.random() * moods.length)]);
-    setTimeout(() => send(human(room)?.ws, { t: 'react', i }), botMs).unref();
+  // teams: mashqda Kapitan sherik bo'ladi, qolgan ikkisi raqib
+  function seatBots({ game }, n = CREW.length, teams = []) {
+    for (const [i, who] of CREW.slice(0, n).entries()) if (game.phase === 'waiting') game.add({ ...who, team: teams[i], token: null, ws: null, online: true });
   }
+
+  function captainReact(room, bot, moods, chance) {
+    const now = Date.now();
+    if (Math.random() >= chance || now - (bot.reactedAt ?? 0) < botMs * 3) return;
+    bot.reactedAt = now;
+    const i = REACTIONS.indexOf(moods[Math.floor(Math.random() * moods.length)]);
+    setTimeout(() => react(room, bot, i), botMs).unref();
+  }
+  const react = (room, from, i) => people(room).forEach((p) => p !== from && send(p.ws, { t: 'react', i, from: room.game.players.indexOf(from) }));
 
   // Baza ishlamay qolsa ham o'yin to'xtamasligi kerak.
   async function attempt(work) {
@@ -131,6 +148,7 @@ export function createServer({ botToken = '', awayMs = 120_000, store = null, de
     const { game } = room;
     if (game.phase !== 'finished' || game.settled) return;
     game.settled = true;
+    if (game.size > 2) return settleMany(room);
     const w = game.winner, l = game.other(w), { round, reason } = game;
     if (!w.tgId || !l.tgId || w.tgId === l.tgId) return;
     if (reason === 'left' && w.stats.shots + l.stats.shots < MIN_SHOTS) return;
@@ -144,15 +162,34 @@ export function createServer({ botToken = '', awayMs = 120_000, store = null, de
     broadcast(room);
   }
 
+  // 3 kishilik: o'rin tartibida; 2 vs 2: avval g'olib jamoa.
+  async function settleMany(room) {
+    const { game } = room, { round, teams, winner } = game;
+    const order = teams ? [...winner.crew, ...teams[1 - winner.id].crew] : game.players.toSorted((a, b) => a.place - b.place);
+    if (order.some((p) => !p.tgId) || new Set(order.map((p) => p.tgId)).size < game.size) return;
+    if (order.some((p) => p.left) && order.reduce((n, p) => n + p.stats.shots, 0) < MIN_SHOTS) return;
+    const res = await attempt((s) => s[teams ? 'recordTeam' : 'recordTrio']({ mode: game.mode, players: order.map((p) => ({ id: p.tgId, left: p.left, ...p.stats })) }));
+    if (!res) return;
+    order.forEach((p, i) => { p.rating = res[i].rating; if (game.round === round) p.delta = res[i].delta; });
+    broadcast(room);
+  }
+
   const publicMe = (p) => { if (!p) return null; const { id, ...rest } = p; return rest; };
 
   const modeOf = (m) => (m.mode === 'arsenal' ? 'arsenal' : 'classic');
 
-  function newRoom(mode) {
+  const sizeOf = (m) => (m.size === 3 || m.size === 4 ? m.size : 2);
+  // Reyting jadvali: uch kishilik va 2 vs 2 da ikkala rejim bitta jadvalda.
+  const boardOf = (mode, size) => ({ 3: 'trio', 4: 'team' }[size] ?? mode);
+  const boardIn = (m) => (m.mode === 'trio' || m.mode === 'team' ? m.mode : modeOf(m));
+
+  const boardFor = (room) => room && boardOf(room.game.mode, room.game.size);
+
+  function newRoom(mode, size) {
     let code;
     do code = Array.from({ length: 6 }, () => CODE_CHARS[randomInt(CODE_CHARS.length)]).join('');
     while (rooms.has(code));
-    const room = { code, game: new Game(mode), touched: Date.now() };
+    const room = { code, game: new Game(mode, size), touched: Date.now() };
     rooms.set(code, room);
     return room;
   }
@@ -171,11 +208,12 @@ export function createServer({ botToken = '', awayMs = 120_000, store = null, de
   function armAway(room, p) {
     clearTimeout(p.away);
     const { game } = room;
-    if (room.bot || p.online || p.left || !['placing', 'battle'].includes(game.phase)) return;
+    if (p.bot || p.online || p.left || p.out || people(room).length < 2 || !['placing', 'battle'].includes(game.phase)) return;
     p.away = setTimeout(() => {
-      if (p.online || !game.players.includes(p) || !game.other(p)?.online) return;
+      if (p.online || p.left || p.out || !game.players.includes(p) || !people(room).some((q) => q.online)) return;
       if (!['placing', 'battle'].includes(game.phase)) return;
       game.leave(p);
+      dropBots(room);
       broadcast(room);
       settle(room);
     }, awayMs);
@@ -193,17 +231,21 @@ export function createServer({ botToken = '', awayMs = 120_000, store = null, de
       send(old, { t: 'error', code: 'replaced' });
       old.close();
     }
-    const foe = room.game.other(p);
-    if (foe && !foe.online) armAway(room, foe);
+    for (const foe of people(room)) if (!foe.online) armAway(room, foe);
     send(ws, { t: 'joined', code: room.code, token: p.token });
     broadcast(room);
   }
 
-  async function identity(ws, m, mode) {
+  // Kimdir joylash paytida ketsa, uning o'rniga avval odam kutiladi: kapitanlar ham o'rnini bo'shatadi.
+  function dropBots({ game }) {
+    if (game.phase === 'waiting') game.players = game.players.filter((p) => !p.bot);
+  }
+
+  async function identity(ws, m, board) {
     const user = ws.user ?? verifyInitData(m.initData, botToken);
     const p = user && (await attempt(async (s) => {
       const base = await s.login(user.id, cleanName(user.first_name) || 'Mehmon');
-      return mode === 'arsenal' ? s.get(user.id, mode) : base;
+      return board && board !== 'classic' ? s.get(user.id, board) : base;
     }));
     return {
       tgId: user?.id ?? null, name: p?.name ?? (cleanName(user?.first_name ?? m.name) || 'Mehmon'),
@@ -219,33 +261,45 @@ export function createServer({ botToken = '', awayMs = 120_000, store = null, de
 
   // ---------- tasodifiy raqib: room.open — egasi istalgan raqibni kutyapti ----------
   // Sahifasi ochiq turgan o'yinchi ping yuborib turadi; jim qolgani (ilovani yopgan) raqib qilib berilmaydi.
-  function openRoom(mode, who, except) {
+  const fresh = (p) => p.online && Date.now() - p.ws.heard <= seekMs;
+  function openRoom(mode, size, who, except) {
+    let best = null;
     for (const room of rooms.values()) {
-      if (!room.open || room === except || room.game.mode !== mode || room.game.phase !== 'waiting') continue;
-      const [p, extra] = room.game.players.filter((q) => !q.left);
-      if (!p?.online || extra || Date.now() - p.ws.heard > seekMs) continue;
-      if (!who.tgId || p.tgId !== who.tgId) return room;
+      const { game } = room, { players } = game;
+      if (!room.open || room === except || game.mode !== mode || game.size !== size || game.phase !== 'waiting') continue;
+      if (!players.length || !players.every(fresh) || (who.tgId && players.some((p) => p.tgId === who.tgId))) continue;
+      if (!best || players.length > best.game.players.length) best = room; // to'lishiga oz qolgani afzal
     }
-    return null;
+    return best;
   }
 
-  // Ikki kishi alohida ochiq xonalarda kutib qolgan bo'lsa (uzilish, raqib ketishi), bittaga yig'adi.
+  // Odamlar alohida ochiq xonalarda kutib qolgan bo'lsa (uzilish, raqib ketishi), bittaga yig'adi.
   function merge(ws) {
     const { room, player } = ws;
     if (!room?.open || room.game.phase !== 'waiting') return;
-    const other = openRoom(room.game.mode, player, room);
-    if (!other) return;
+    const { game } = room, idle = game.players.filter((p) => p !== player && !fresh(p));
+    for (const p of idle) {
+      game.leave(p);
+      if (p.ws) {
+        send(p.ws, { t: 'error', code: 'no_session' }); // sahifa uyg'onsa, qidiruvni qaytadan boshlaydi
+        p.ws.room = p.ws.player = null;
+      }
+    }
+    const other = openRoom(game.mode, game.size, player, room);
+    if (!other || other.game.players.length < game.players.length) return idle.length ? broadcast(room) : undefined;
     const { tgId, name, avatar, rating } = player;
     handlers.leave(ws);
     enter(ws, other, { tgId, name, avatar, rating });
   }
 
   // O'yinchi yurishidan keyin; ok=false bo'lsa sahifani haqiqiy holatga qaytaramiz.
+  const refuse = (ws) => send(ws, { t: 'state', code: ws.room.code, open: !!ws.room.open, fix: true, ...ws.room.game.view(ws.player) });
   function moved(ws, ok) {
-    const { room, player } = ws, { bot, game } = room;
-    if (!ok) return send(ws, { t: 'state', code: room.code, open: !!room.open, ...game.view(player) });
-    if (bot && game.phase === 'finished') captainReact(room, ['salute'], 1);
-    else if (bot && game.last.result === 'sunk') captainReact(room, ['angry', 'shock', 'cry'], 0.4);
+    const { room } = ws, { game } = room;
+    if (!ok) return refuse(ws);
+    const { to } = game.last, hurt = to.crew?.find((p) => p.bot) ?? to;
+    if (hurt.bot && game.phase === 'finished') captainReact(room, hurt, ['salute'], 1);
+    else if (hurt.bot && game.last.result === 'sunk') captainReact(room, hurt, ['angry', 'shock', 'cry'], 0.4);
     broadcast(room);
     settle(room);
   }
@@ -263,7 +317,7 @@ export function createServer({ botToken = '', awayMs = 120_000, store = null, de
       send(ws, { t: 'me', me: publicMe(me) });
     },
     async profile(ws, m) {
-      const id = ws.user?.id, mode = modeOf(m);
+      const id = ws.user?.id, mode = boardIn(m);
       const data = id && (await attempt(async (s) => ({ me: publicMe(await s.get(id, mode)), recent: await s.recent(id, mode) })));
       send(ws, data ? { t: 'profile', mode, ...data } : { t: 'profile', mode, me: null });
     },
@@ -274,7 +328,7 @@ export function createServer({ botToken = '', awayMs = 120_000, store = null, de
       send(ws, me ? { t: 'me', me: publicMe(me), saved: true } : { t: 'error', code: 'not_saved' });
     },
     async top(ws, m) {
-      const id = ws.user?.id, mode = modeOf(m);
+      const id = ws.user?.id, mode = boardIn(m);
       const data = await attempt(async (s) => ({ rows: await s.top(mode), me: id ? publicMe(await s.get(id, mode)) : null }));
       send(ws, {
         t: 'top', mode, me: data?.me ?? null,
@@ -283,40 +337,47 @@ export function createServer({ botToken = '', awayMs = 120_000, store = null, de
     },
     async create(ws, m) {
       if (rooms.size >= MAX_ROOMS) return send(ws, { t: 'error', code: 'busy' });
-      const mode = modeOf(m);
-      const who = await identity(ws, m, mode);
+      const mode = modeOf(m), size = sizeOf(m);
+      const who = await identity(ws, m, boardOf(mode, size));
       if (ws.readyState !== 1) return;
       handlers.leave(ws);
-      enter(ws, newRoom(mode), who);
+      enter(ws, newRoom(mode, size), who);
     },
     async find(ws, m) {
-      const mode = modeOf(m);
-      const who = await identity(ws, m, mode);
+      const mode = modeOf(m), size = sizeOf(m);
+      const who = await identity(ws, m, boardOf(mode, size));
       if (ws.readyState !== 1) return;
       handlers.leave(ws);
-      let room = openRoom(mode, who);
+      let room = openRoom(mode, size, who);
       if (!room) {
         if (rooms.size >= MAX_ROOMS) return send(ws, { t: 'error', code: 'busy' });
-        room = newRoom(mode);
+        room = newRoom(mode, size);
         room.open = true;
       }
       enter(ws, room, who);
     },
     async practice(ws, m) {
       if (rooms.size >= MAX_ROOMS) return send(ws, { t: 'error', code: 'busy' });
-      const mode = modeOf(m);
-      const who = await identity(ws, m, mode);
+      const mode = modeOf(m), size = sizeOf(m);
+      const who = await identity(ws, m, boardOf(mode, size));
       if (ws.readyState !== 1) return;
       handlers.leave(ws);
-      const room = newRoom(mode);
-      room.bot = room.game.add({ ...CAPTAIN, token: null, ws: null, online: true });
+      const room = newRoom(mode, size);
+      seatBots(room, size - 1, size === 4 ? [0, 1, 1] : []);
       enter(ws, room, who);
-      captainPlace(room);
+    },
+    // 3 yoki 4 kishilik xonada bo'sh joylarga kapitanlarni o'tqazadi.
+    fill({ room }) {
+      if (!room || room.game.size < 3 || room.game.phase !== 'waiting') return;
+      seatBots(room);
       broadcast(room);
+    },
+    side({ room, player }) {
+      if (room && !room.open && room.game.swap(player)) broadcast(room);
     },
     async join(ws, m) {
       const code = String(m.code).toUpperCase();
-      const who = await identity(ws, m, rooms.get(code)?.game.mode);
+      const who = await identity(ws, m, boardFor(rooms.get(code)));
       if (ws.readyState !== 1) return;
       const room = rooms.get(code); // kutish paytida yopilgan bo'lishi mumkin
       if (!room) return send(ws, { t: 'error', code: 'no_room' });
@@ -333,20 +394,27 @@ export function createServer({ botToken = '', awayMs = 120_000, store = null, de
       attach(ws, room, p);
     },
     place(ws, m) {
-      if (ws.room && ws.room.game.place(ws.player, m.ships, m.kit, m.mines, m.flak)) broadcast(ws.room);
+      if (!ws.room) return;
+      if (ws.room.game.place(ws.player, m.ships, m.kit, m.mines, m.flak)) broadcast(ws.room);
+      else if (ws.room.game.teams) refuse(ws);
+    },
+    draft(ws, m) {
+      if (!ws.room?.game.teams) return;
+      const { game } = ws.room, mate = game.mate(ws.player);
+      if (!game.draft(ws.player, m)) return refuse(ws);
+      send(mate.ws, { t: 'state', code: ws.room.code, open: !!ws.room.open, ...game.view(mate) });
     },
     shoot(ws, m) {
-      if (ws.room) moved(ws, ws.room.game.shoot(ws.player, m.x, m.y));
+      if (ws.room) moved(ws, ws.room.game.shoot(ws.player, m.x, m.y, m.at));
     },
     use(ws, m) {
       if (ws.room) moved(ws, ws.room.game.use(ws.player, m));
     },
     rematch(ws) {
       if (!ws.room) return;
-      const { game, bot } = ws.room;
-      if (bot) game.rematch(bot);
+      const { game } = ws.room;
+      for (const p of game.players) if (p.bot) game.rematch(p);
       if (!game.rematch(ws.player)) return;
-      if (bot) captainPlace(ws.room);
       broadcast(ws.room);
     },
     react(ws, m) {
@@ -356,8 +424,9 @@ export function createServer({ botToken = '', awayMs = 120_000, store = null, de
       // Tarmoq kechikishi oraliqni biroz qisqartirishi mumkin, shuning uchun 20% yon beramiz.
       if (now - (player.reactedAt ?? 0) < REACT_COOLDOWN * 0.8) return;
       player.reactedAt = now;
-      send(room.game.other(player)?.ws, { t: 'react', i: m.i });
-      if (room.bot) captainReact(room, ['salute', 'laugh', 'smug'], 0.6);
+      react(room, player, m.i);
+      const bot = room.game.players.find((p) => p.bot);
+      if (bot) captainReact(room, bot, ['salute', 'laugh', 'smug'], 0.6);
     },
     leave(ws) {
       const { room, player } = ws;
@@ -367,12 +436,11 @@ export function createServer({ botToken = '', awayMs = 120_000, store = null, de
       player.online = false;
       clearTimeout(player.away);
       room.game.leave(player);
-      if (room.bot) {
+      dropBots(room);
+      if (!people(room).length) {
         clearTimeout(room.timer);
-        return rooms.delete(room.code);
-      }
-      if (room.game.players.every((p) => p.left)) rooms.delete(room.code);
-      else broadcast(room);
+        rooms.delete(room.code);
+      } else broadcast(room);
       settle(room);
     },
   };

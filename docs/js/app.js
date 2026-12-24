@@ -1,7 +1,7 @@
 import { CONFIG } from './config.js';
-import { BADGES, BUDGET, DEFAULT_KIT, FLEET, REACTIONS, REACT_COOLDOWN, WEAPONS, kitCost, layFlak, layMines, randomFleet, rankOf, validKit } from './rules.js';
+import { BADGES, BUDGET, DEFAULT_KIT, FLEET, REACTIONS, REACT_COOLDOWN, SIZE, TEAM_FLEET, WEAPONS, kitCost, layFlak, layMines, randomFleet, rankOf, validKit } from './rules.js';
 import { ship as drawShip } from './sketch.js';
-import { Board, scene } from './board.js';
+import { Board, scene, wait } from './board.js';
 import { hero, compass, modeArt } from './scenes.js';
 import { face } from './faces.js';
 import { badge } from './badges.js';
@@ -122,7 +122,7 @@ const net = new Net({
       const mine = epoch;
       queue = queue.then(() => mine === epoch && render(m)).catch(console.error);
     } else if (m.t === 'react') {
-      if (state?.foe && REACTIONS[m.i]) bubble(m.i, false);
+      if (state?.foe && REACTIONS[m.i]) bubble(m.i, false, m.from);
     } else if (m.t === 'me') setMe(m);
     else if (m.t === 'profile') renderProfile(m);
     else if (m.t === 'top') renderTop(m);
@@ -134,7 +134,7 @@ function onError(code) {
   if (code === 'not_saved') return toast('Saqlanmadi. Birozdan keyin urinib ko‘ring.');
   if (code === 'no_session') {
     const was = session?.code;
-    const seeking = state?.open && state.phase === 'waiting' && { t: 'find', mode: state.mode };
+    const seeking = state?.open && state.phase === 'waiting' && { t: 'find', mode: state.mode, size: state.size };
     goHome();
     if (seeking) request(seeking); // server qayta ishga tushgan: qidiruv davom etadi
     else if (was && was === linkCode) request({ t: 'join', code: linkCode });
@@ -144,7 +144,7 @@ function onError(code) {
   goHome();
   toast({
     no_room: 'Bunday xona yo‘q. Kodni tekshiring yoki yangi xona oching.',
-    full: 'Bu xonada ikki kishi o‘ynayapti. O‘zingiz xona oching.',
+    full: 'Bu xona to‘lgan. O‘zingiz xona oching.',
     busy: 'Server to‘lib ketdi. Birozdan keyin urinib ko‘ring.',
     replaced: 'O‘yin boshqa oynada ochildi.',
   }[code] ?? 'Xatolik yuz berdi. Qayta urinib ko‘ring.');
@@ -155,56 +155,164 @@ function request(m) {
   net.send(pending); // ulanmagan bo'lsa onOpen yuboradi
 }
 
+// ---------- uch kishilik: katta maydonda bitta raqib ko'rinadi ----------
+let shown = null; // katta maydondagi raqibning o'rni
+let picked = null; // o'yinchi o'zi tanlagan nishon
+let busy = false; // otish animatsiyasi ketyapti
+const trio = (s) => s.size === 3;
+const team = (s) => s.size === 4;
+// Mendan boshqa hamma: 2 vs 2 da sherik ham.
+const others = (s) => (team(s) ? s.crew.filter((p) => p.side !== 'me') : s.foes);
+const alive = (f) => f && !f.out && !f.left;
+const foeAt = (s, seat) => s.foes.find((f) => f.seat === seat);
+const names = (list) => list.map((p) => p.name).join(', ');
+// Tanlangan raqib chiqib ketgan bo'lsa, qolgani ko'rsatiladi.
+function look(s, ...seats) {
+  const f = seats.map((n) => foeAt(s, n)).find(alive) ?? s.foes.find(alive) ?? s.foes[0];
+  s.foe = f ?? null;
+  if (f?.seat === shown) return;
+  shown = f?.seat ?? null;
+  foeBoard.set({ lastShot: null, effects: [], aim: null });
+}
+function renderFoes(s) {
+  const over = s.phase === 'finished';
+  if (team(s)) return renderTeams(s);
+  $('foesBox').hidden = !trio(s) || over;
+  if (!trio(s) || over) return;
+  $('foesBox').replaceChildren(...s.foes.map((f) => {
+    const left = 10 - f.ships.filter((x) => x.sunk).length;
+    const note = f.left ? 'Chiqib ketdi' : f.out ? `${f.place}-o‘rin` : !f.online ? 'Aloqada emas' : `${left} ta kema`;
+    const b = make('button', `foe${s.turnSeat === f.seat ? ' turn' : ''}${alive(f) ? '' : ' dead'}`, badge(f.avatar ?? 'anchor', 32), make('div', 'who', make('b', '', f.name), make('span', '', note)));
+    b.dataset.seat = f.seat;
+    b.disabled = !alive(f);
+    b.setAttribute('aria-pressed', f.seat === shown);
+    b.onclick = () => {
+      picked = f.seat;
+      if (busy || state !== s) return;
+      sound.play('pick');
+      look(s, picked);
+      renderBattle(s, s);
+    };
+    return b;
+  }));
+}
+
+// 2 vs 2: ikki ustun — bizniki va raqibniki, navbatdagi odam hoshiyali.
+function renderTeams(s) {
+  $('foesBox').hidden = false;
+  $('foesBox').replaceChildren(...[['Biz', s.me.left, ['me', 'mate']], ['Raqib', s.foe.left, ['foe']]].map(([title, left, sides]) => make('div', `squad ${sides[0] === 'me' ? 'us' : 'them'}`,
+    make('h3', '', title, make('small', '', ` ${left} kema`)),
+    ...s.crew.filter((p) => sides.includes(p.side)).map((p) => {
+      const note = p.left ? 'ketdi' : !p.online ? 'uzildi' : typeof p.delta === 'number' ? signed(p.delta) : '';
+      const el = make('p', `mate${s.turnSeat === p.seat ? ' turn' : ''}${p.left ? ' gone' : ''}`, badge(p.avatar ?? 'anchor', 26), make('b', '', p.side === 'me' ? 'Siz' : p.name), ...(note ? [make('small', '', note)] : []));
+      el.dataset.seat = p.seat;
+      return el;
+    }))));
+}
+
 // ---------- holatni ko'rsatish ----------
 async function render(s) {
   const prev = state;
   const mine = epoch;
+  s.size ??= 2;
+  s.foes ??= s.foe ? [s.foe] : [];
+  const rows = s.rows ?? SIZE;
+  for (const b of [foeBoard, myBoard, placeBoard]) if (b.rows !== rows) b.set({ rows, ships: [], mines: [], flak: null, mate: null, scans: [] });
+  document.body.classList.toggle('team', team(s));
   const fresh = s.last && prev?.last?.no !== s.last.no && prev?.phase === 'battle';
   state = s;
-  setReact(s.foe && !s.foe.left);
+  setReact(others(s).some((f) => !f.left));
 
   if (s.phase === 'waiting') {
-    if (prev && prev.phase !== 'waiting') toast(s.open ? 'Raqib chiqib ketdi. Boshqasini qidiryapmiz.' : 'Raqib chiqib ketdi. Boshqa do‘stingizni chaqiring.');
-    $('waitTitle').textContent = s.open ? 'Raqib qidirilyapti' : 'Do‘stingizni chaqiring';
+    if (prev && prev.phase !== 'waiting') toast(`${s.size > 2 ? 'Bir o‘yinchi' : 'Raqib'} chiqib ketdi. ${s.open ? 'Boshqasini qidiryapmiz.' : 'Boshqa do‘stingizni chaqiring.'}`);
+    const three = s.size > 2;
+    if (prev?.phase === 'waiting' && others(s).length > others(prev).length) { sound.play('pick'); buzz('light'); }
+    $('waitTitle').textContent = three ? (s.open ? (team(s) ? 'O‘yinchilar qidirilyapti' : 'Raqiblar qidirilyapti') : 'Do‘stlaringizni chaqiring') : s.open ? 'Raqib qidirilyapti' : 'Do‘stingizni chaqiring';
+    $('crew').hidden = $('fill').hidden = !three;
+    $('radar').hidden = three && !s.open;
+    $('crew').classList.toggle('pairs', team(s));
+    if (team(s)) $('crew').replaceChildren(...renderPairs(s));
+    else if (three) $('crew').replaceChildren(...[s.me, ...s.foes, null, null].slice(0, 3).map((p) => (p
+      ? make('li', '', badge(p.avatar ?? 'anchor', 48), make('span', '', p.name)) : make('li', 'empty', make('i', ''), make('span', '', 'Bo‘sh joy')))));
     $('roomCode').hidden = $('inviteBox').hidden = s.open;
     $('seekBox').hidden = !s.open;
     if (s.open) { seek(true); return show('waiting'); }
     $('roomCode').textContent = s.code;
-    $('waitHint').textContent = `U havolani ochishi bilan ${s.mode === 'arsenal' ? 'Arsenal o‘yini' : 'o‘yin'} boshlanadi.`;
+    $('waitHint').textContent = three ? `${MODE_NAMES[s.mode]} o‘yini, ${others(s).length + 1}/${s.size} keldi.${team(s) ? ' Narigi jamoaga o‘tish uchun bo‘sh joyni bosing.' : ''}` : `U havolani ochishi bilan ${s.mode === 'arsenal' ? 'Arsenal o‘yini' : 'o‘yin'} boshlanadi.`;
     return show('waiting');
   }
-  if (s.open && prev?.phase === 'waiting' && prev.open && s.foe) toast(`Raqib topildi: ${s.foe.name}`);
+  if (s.open && prev?.phase === 'waiting' && prev.open && s.foe) toast(`${team(s) ? 'O‘yinchilar' : trio(s) ? 'Raqiblar' : 'Raqib'} topildi: ${names(others(s))}`);
   seek(false);
   if (s.phase === 'placing') return renderPlacing(s, prev);
 
   if (screen !== 'battle') {
     show('battle');
+    shown = picked = null;
+    if (!team(s)) look(s);
     $('toast').hidden = true;
+    if (team(s) && s.phase === 'battle') toast(`Sherigingiz: ${s.mate.name}`);
+    if (trio(s) && s.phase === 'battle') toast('Kimga otishni pastdagi kartalardan tanlaysiz.');
     foeBoard.set({ lastShot: null, effects: [], weapon: null });
     myBoard.set({ lastShot: null, effects: [] });
   }
   if (fresh) {
-    const atFoe = s.last.by === 'me';
+    const target = s.last.to ?? (s.last.by === 'me' ? null : s.me.seat);
+    const atFoe = team(s) ? target === 'foe' : trio(s) ? target !== s.me.seat : s.last.by === 'me';
+    const shooter = s.last.by === 'me' ? null : others(s).find((f) => f.seat === s.last.from) ?? s.foes[0];
+    busy = true;
+    if (team(s)) {
+      renderTeams({ ...s, turnSeat: s.last.from, me: { ...s.me, left: prev.me.left }, foe: { ...s.foe, left: prev.foe.left } });
+      if (shooter) $('status').textContent = `${shooter.name} otdi`;
+    } else if (trio(s)) {
+      const before = foeAt(prev, target);
+      s.foe = foeAt(s, atFoe ? target : shown) ?? s.foes[0];
+      if (atFoe && shown !== target) {
+        shown = target; // boshqa raqibga otildi: avval uning maydoniga o'tamiz
+        foeBoard.set({ ships: before.ships, shots: before.shots, scans: before.scans, mines: [], flak: null, lastShot: null, effects: [], mode: 'view', aim: null });
+        renderFoes(s);
+        await wait(320);
+        if (mine !== epoch) return;
+      } else renderFoes(s);
+      if (shooter) $('status').textContent = `${shooter.name} otdi`;
+    }
     const board = atFoe ? foeBoard : myBoard;
     foeBoard.set({ mode: 'view', aim: null });
     arm(null);
     renderWeapons(s, true);
-    if (s.last.weapon) $('status').textContent = atFoe ? WEAPON_INFO[s.last.weapon].name : `Raqib: ${WEAPON_INFO[s.last.weapon].name.toLowerCase()}`;
+    if (s.last.weapon) $('status').textContent = !shooter ? WEAPON_INFO[s.last.weapon].name : `${s.size > 2 ? shooter.name : 'Raqib'}: ${WEAPON_INFO[s.last.weapon].name.toLowerCase()}`;
     sound.play(s.last.weapon ?? 'fire');
     // Raqibning qolgan kemalari portlashdan keyin ochiladi.
     const ships = atFoe ? s.foe.ships.filter((x) => x.sunk) : s.me.ships;
-    const extra = atFoe ? { scans: s.foe.scans } : { mines: s.me.mines, flak: s.me.flak };
+    const extra = atFoe ? { scans: s.foe.scans } : { mines: s.me.mines, ...guard(s.me) };
     await board.strike(s.last, { shots: (atFoe ? s.foe : s.me).shots, ships, ...extra }, () => {
       sound.play(s.last.result);
       buzz(s.last.result === 'miss' ? 'light' : 'heavy');
       $('status').textContent = {
-        miss: 'Suvga tushdi', hit: 'Nishonga tegdi', sunk: 'Kema cho‘kdi', scan: `Radar: ${s.last.count} ta kema katagi`, flak: 'Zenit samolyotni urdi',
+        miss: 'Suvga tushdi', hit: 'Nishonga tegdi', sunk: 'Kema cho‘kdi', scan: s.last.count === undefined ? 'Radar ishladi' : `Radar: ${s.last.count} ta kema katagi`, flak: 'Zenit samolyotni urdi',
         mine: s.last.weapon === 'torpedo' ? 'Mina torpedani to‘xtatdi' : 'Mina portladi',
       }[s.last.result];
     });
+    busy = false;
     if (mine !== epoch) return;
   }
   renderBattle(s, prev);
+}
+
+// Jamoada ikkita zenit bo'lishi mumkin.
+const guard = ({ flak = null, flaks }) => (flaks ? { flak: flaks[0] ?? null, mate: flaks[1] ? { ships: [], mines: [], flak: flaks[1] } : null } : { flak, mate: null });
+
+// Kutish xonasida ikki jamoa; narigi jamoadagi bo'sh joy bosilsa, o'sha yoqqa o'tiladi.
+function renderPairs(s) {
+  return [s.me.team, 1 - s.me.team].flatMap((t) => [0, 1].map((i) => {
+    const p = s.crew.filter((q) => q.team === t)[i];
+    if (p) return make('li', '', badge(p.avatar ?? 'anchor', 48), make('span', '', p.side === 'me' ? 'Siz' : p.name));
+    const label = t === s.me.team ? 'Sherik' : 'Raqib';
+    if (s.open || t === s.me.team) return make('li', 'empty', make('i', ''), make('span', '', label));
+    const b = make('button', '', make('i', ''), make('span', '', label));
+    b.setAttribute('aria-label', 'Narigi jamoaga o‘tish');
+    b.onclick = () => { net.send({ t: 'side' }); };
+    return make('li', 'empty', b);
+  }));
 }
 
 // Tasodifiy raqib qidiruvi. Ping serverga "shu yerdaman" deydi: ilova fonda qotsa, raqib berilmaydi.
@@ -219,7 +327,7 @@ function seek(on) {
   const tick = () => {
     const sec = Math.floor((Date.now() - seekFrom) / 1000);
     const late = sec >= 20;
-    $('waitHint').textContent = `${MODE_NAMES[state.mode]} o‘yini, ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}` + (late ? '. Hozircha hech kim yo‘q, Kapitan esa tayyor.' : '');
+    $('waitHint').textContent = `${MODE_NAMES[state.mode]} o‘yini, ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}` + (late ? (others(state).length ? '. Bo‘sh joyga Kapitan tayyor.' : '. Hozircha hech kim yo‘q, Kapitan esa tayyor.') : '');
     $('seekBot').hidden = !late;
     if (n++ % 5 === 0 && !document.hidden) net.send({ t: 'ping' });
   };
@@ -231,30 +339,54 @@ function renderPlacing(s, prev) {
   const arsenal = s.mode === 'arsenal';
   if (!['placing', 'kit'].includes(screen) || prev?.phase !== 'placing') {
     const ships = s.me.ships ?? randomFleet();
-    placeBoard.set({ ships, drag: null, mines: s.me.ships ? s.me.mines : [], flak: s.me.ships ? s.me.flak : null });
+    placeBoard.set({ ships, drag: null, mines: s.me.ships ? s.me.mines : [], flak: s.me.ships ? s.me.flak ?? s.me.flaks?.[0] ?? null : null });
     if (arsenal && !s.me.ready) renderKit();
     show(arsenal && !s.me.ready ? 'kit' : 'placing');
     if (prev?.phase === 'waiting') { sound.play('pick'); buzz('medium'); }
   }
   const ready = s.me.ready;
+  if (team(s)) {
+    if (s.fix && !ready) {
+      placeBoard.set({ ships: s.me.ships, mines: s.me.mines, flak: s.me.flaks[0] ?? placeBoard.flak, drag: null });
+      toast('Sherigingiz bu joyni band qilib bo‘ldi.');
+    }
+    placeBoard.set({ mate: { ships: s.mate.ships, mines: s.mate.mines, flak: s.mate.flak } });
+  }
   $('editKit').hidden = !arsenal;
   placeBoard.mode = ready ? 'view' : 'place';
   $('placeButtons').hidden = ready;
   $('placeTitle').textContent = ready ? 'Tayyorsiz!' : 'Kemalarni joylang';
-  $('placeHint').textContent = !s.foe.online ? `${s.foe.name} aloqada emas, kutyapmiz…`
-    : ready ? `${s.foe.name} kemalarini joylayapti…`
+  const away = others(s).filter((f) => !f.online), slow = others(s).filter((f) => !f.ready);
+  $('placeHint').textContent = away.length ? `${names(away)} aloqada emas, kutyapmiz…`
+    : ready ? `${names(slow)} kemalarini joylayapti…`
+    : team(s) ? `Och rangdagilar ${s.mate.name}${s.mate.ready ? 'niki, u tayyor' : 'niki'}. Kemalaringizni suring, burish uchun bosing.`
     : arsenal && placeBoard.flak ? 'Zenit yo‘lagini ham suring.'
     : arsenal && placeBoard.mines.length ? 'Kema va minalarni suring, kemani burish uchun bosing.'
-    : s.foe.bot ? 'Suring yoki burish uchun ustiga bosing. Mashq o‘yini reytingga ta’sir qilmaydi.'
-    : s.foe.ready ? `${s.foe.name} tayyor, sizni kutyapti.`
+    : s.foes.some((f) => f.bot) ? 'Suring yoki burish uchun ustiga bosing. Mashq o‘yini reytingga ta’sir qilmaydi.'
+    : !slow.length ? `${trio(s) ? 'Hamma' : s.foe.name} tayyor, sizni kutyapti.`
     : 'Suring yoki burish uchun ustiga bosing.';
 }
 
 function renderBattle(s, prev) {
   const myTurn = s.turn === 'me';
-  const over = s.phase === 'finished';
-  foeBoard.set({ ships: s.foe.ships, shots: s.foe.shots, mode: myTurn ? 'aim' : 'view', scans: over ? [] : s.foe.scans ?? [], mines: s.foe.mines ?? [], flak: s.foe.flak });
-  myBoard.set({ ships: s.me.ships, shots: s.me.shots, mines: s.me.mines ?? [], flak: s.me.flak });
+  const over = s.phase === 'finished', three = trio(s), four = team(s);
+  if (four) {
+    renderTeams(s);
+    for (const f of others(s)) if (f.left && prev?.crew?.some((p) => p.seat === f.seat && !p.left)) toast(`${f.name} chiqib ketdi.${over ? '' : ' Jang davom etadi.'}`);
+  } else if (three) {
+    look(s, ...(myTurn ? [picked, shown] : [shown, picked]));
+    renderFoes(s);
+    for (const f of s.foes) {
+      const was = prev && prev !== s && foeAt(prev, f.seat);
+      if (!over && was && alive(was) && !alive(f)) toast(f.left ? `${f.name} chiqib ketdi. Jang davom etadi.` : `${f.name} yutqazdi. Ikki kishi qoldi.`);
+    }
+    if (!over && s.me.out && prev && !prev.me.out) toast('Kemalaringiz tugadi. Jangni kuzating yoki chiqing.');
+  } else {
+    s.foe = s.foes[0];
+    $('foesBox').hidden = true; // oldingi 3 yoki 4 kishilik o'yindan qolmasin
+  }
+  foeBoard.set({ ships: s.foe.ships, shots: s.foe.shots, mode: myTurn ? 'aim' : 'view', scans: over ? [] : s.foe.scans ?? [], mines: s.foe.mines ?? [], ...guard(s.foe) });
+  myBoard.set({ ships: s.me.ships, shots: s.me.shots, mines: s.me.mines ?? [], ...guard(s.me) });
   renderWeapons(s);
   $('foeBoard').classList.toggle('idle', !myTurn && !over);
 
@@ -262,29 +394,40 @@ function renderBattle(s, prev) {
   const status = $('status');
   status.className = 'status' + (over ? (won ? ' mine' : ' bad') : myTurn ? ' mine' : '');
   status.textContent = over
-    ? (won ? (s.reason === 'left' ? 'Raqib qochdi, yutdingiz!' : 'Siz yutdingiz!') : 'Siz yutqazdingiz')
-    : !s.foe.online ? 'Raqib aloqada emas…'
-    : myTurn ? 'Sizning navbatingiz' : 'Raqib nishonga olyapti…';
+    ? four ? (won ? (s.reason === 'left' ? 'Raqiblar qochdi, yutdingiz!' : 'Jamoangiz yutdi!') : 'Jamoangiz yutqazdi')
+    : (won ? (s.reason === 'left' ? (three ? 'Raqiblar qochdi, yutdingiz!' : 'Raqib qochdi, yutdingiz!') : 'Siz yutdingiz!') : three ? `Siz ${s.me.place}-o‘rindasiz` : 'Siz yutqazdingiz')
+    : myTurn && (three || four || s.foe.online) ? 'Sizning navbatingiz'
+    : three || four ? ((t) => (t.online ? `Navbat: ${t.name}` : `${t.name} aloqada emas…`))(others(s).find((f) => f.seat === s.turnSeat))
+    : !s.foe.online ? 'Raqib aloqada emas…' : 'Raqib nishonga olyapti…';
 
-  $('foeName').replaceChildren(...(s.foe.avatar ? [badge(s.foe.avatar, 30)] : []), s.foe.name);
-  $('foeRank').textContent = s.foe.rating ? `${rankOf(s.foe.rating)}, ${s.foe.rating}` : '';
-  $('foeRank').hidden = !s.foe.rating;
-  $('fleetBox').hidden = over;
+  if (!four) {
+    $('foeName').replaceChildren(...(s.foe.avatar ? [badge(s.foe.avatar, 30)] : []), s.foe.name);
+    $('foeRank').textContent = s.foe.rating ? `${rankOf(s.foe.rating)}, ${s.foe.rating}` : '';
+    $('foeRank').hidden = !s.foe.rating;
+    renderFleet(s.foe.ships.filter((x) => x.sunk));
+  }
+  $('fleetBox').hidden = over || three || four;
   $('resultBox').hidden = !over;
-  renderFleet(s.foe.ships.filter((x) => x.sunk));
 
   if (over) {
     music.play('sea');
-    $('score').textContent = `${s.me.wins} : ${s.foe.wins}`;
+    $('score').hidden = three || four;
+    $('ranks').hidden = !three;
+    $('score').textContent = `${s.me.wins} : ${s.foes[0].wins}`;
+    if (three) $('ranks').replaceChildren(...[s.me, ...s.foes].sort((a, b) => a.place - b.place).map((p) => make('li', p === s.me ? 'me' : '',
+      make('span', '', `${p.place}.`), make('b', '', p.name), ...(typeof p.delta === 'number' ? [make('span', p.delta < 0 ? 'down' : '', signed(p.delta))] : []))));
     const { delta, rating } = s.me;
-    $('gain').hidden = delta === null || delta === undefined;
+    $('gain').hidden = three || four || delta === null || delta === undefined;
     $('gain').textContent = `Reyting ${rating} (${signed(delta)})`;
     const btn = $('rematch');
-    btn.hidden = s.foe.left;
+    btn.hidden = others(s).some((f) => f.left);
     btn.disabled = s.me.rematch;
-    btn.textContent = s.me.rematch ? 'Raqib kutilyapti…' : s.foe.rematch ? 'Qabul qilish' : 'Yana o‘ynash';
-    if (s.foe.rematch && !prev?.foe?.rematch && !s.me.rematch) toast(`${s.foe.name} yana o‘ynamoqchi!`);
-    if (s.foe.left && prev?.phase === 'finished' && !prev.foe.left) toast('Raqib chiqib ketdi.');
+    btn.textContent = s.me.rematch ? (three || four ? 'Kutyapmiz…' : 'Raqib kutilyapti…') : others(s).some((f) => f.rematch) ? 'Qabul qilish' : 'Yana o‘ynash';
+    for (const f of others(s)) {
+      const was = prev && others(prev).find((p) => p.seat === f.seat);
+      if (f.rematch && !was?.rematch && !s.me.rematch && !f.bot) toast(`${f.name} yana o‘ynamoqchi!`);
+      if (!four && f.left && prev?.phase === 'finished' && !was.left) toast(`${f.name} chiqib ketdi.`);
+    }
     if (prev && prev.phase !== 'finished') {
       sound.play(won ? 'win' : 'lose');
       buzz(won ? 'win' : 'lose');
@@ -314,10 +457,14 @@ function renderFleet(sunk) {
 }
 
 // ---------- tugmalar ----------
-$('create').onclick = () => { request({ t: 'create', mode }); };
-$('find').onclick = () => { request({ t: 'find', mode }); };
-$('practice').onclick = () => { request({ t: 'practice', mode }); };
-$('seekBot').onclick = () => { request({ t: 'practice', mode: state.mode }); };
+$('create').onclick = () => { request({ t: 'create', mode, size }); };
+$('fill').onclick = () => net.send({ t: 'fill' });
+$('find').onclick = () => { request({ t: 'find', mode, size }); };
+$('practice').onclick = () => { request({ t: 'practice', mode, size }); };
+$('seekBot').onclick = () => {
+  if (state.size > 2) net.send({ t: 'fill' }); // topilgan odam qoladi, bo'sh joyga kapitan o'tiradi
+  else request({ t: 'practice', mode: state.mode });
+};
 $('seekStop').onclick = () => askLeave();
 $('joinForm').onsubmit = (e) => {
   e.preventDefault();
@@ -357,9 +504,16 @@ placeBoard.onPlace = (ok, mine) => {
   else if (mine) toast('Mina faqat bo‘sh katakka qo‘yiladi.');
   else toast('Bu yerga sig‘maydi: kemalar orasida bo‘sh katak qolsin.');
 };
+// 2 vs 2: har bir surish sherikka ko'rinadi, to'qnashuvni server hal qiladi.
+function sendDraft() {
+  if (team(state) && state.phase === 'placing') net.send({ t: 'draft', ships: placeBoard.ships.map(({ x, y, len, h }) => ({ x, y, len, h })), mines: placeBoard.mines, flak: placeBoard.flak });
+}
+placeBoard.onChange = sendDraft;
 $('shuffle').onclick = () => {
-  const ships = randomFleet();
-  placeBoard.set({ ships, mines: layMines(placeBoard.mines.length, ships) });
+  const { rows, mate } = placeBoard, ships = team(state) ? randomFleet(TEAM_FLEET, rows, mate) : randomFleet();
+  if (!ships) return toast('Boshqa joylashuv topilmadi, yana bosing.');
+  placeBoard.set({ ships, mines: layMines(placeBoard.mines.length, ships, [], rows, mate) });
+  sendDraft();
   sound.play('pick');
 };
 
@@ -399,7 +553,9 @@ function renderKit() {
   $('kitList').replaceChildren(...Object.keys(WEAPONS).map(stepper));
 }
 $('kitDone').onclick = () => {
-  placeBoard.set({ mines: layMines(kit.mine, placeBoard.ships, placeBoard.mines), flak: kit.flak ? placeBoard.flak ?? layFlak(1) : null });
+  const { rows, mate } = placeBoard;
+  placeBoard.set({ mines: layMines(kit.mine, placeBoard.ships, placeBoard.mines, rows, mate), flak: kit.flak ? placeBoard.flak ?? layFlak(1, rows) : null });
+  sendDraft();
   show('placing');
   renderPlacing(state, state);
 };
@@ -442,7 +598,7 @@ $('ready').onclick = () => {
   })) toast('Aloqa yo‘q, biroz kuting.');
 };
 foeBoard.onFire = (target) => {
-  if (net.send({ t: target.w ? 'use' : 'shoot', ...target })) foeBoard.set({ mode: 'view' }); // javob kelguncha qulf
+  if (net.send({ t: target.w ? 'use' : 'shoot', ...target, at: state.foe.seat })) foeBoard.set({ mode: 'view' }); // javob kelguncha qulf
   else toast('Aloqa yo‘q, biroz kuting.');
 };
 $('rematch').onclick = () => net.send({ t: 'rematch' });
@@ -458,17 +614,19 @@ function openTray(on) {
   $('react').setAttribute('aria-expanded', on);
 }
 // Raqibniki uning maydoni ustida, o'zimizniki kichikroq bo'lib o'z maydonimizda chiqadi.
-function bubble(i, mine) {
+function bubble(i, mine, from) {
   const early = screen === 'placing' || screen === 'kit';
-  const place = $(screen === 'kit' ? 'kitList' : early ? 'placeBoard' : mine ? 'myBoard' : 'foeBoard').getBoundingClientRect();
+  const card = !mine && screen === 'battle' && state.size > 2 && document.querySelector(`#foesBox [data-seat="${from}"]`);
+  const place = (card || $(screen === 'kit' ? 'kitList' : early ? 'placeBoard' : mine ? 'myBoard' : 'foeBoard')).getBoundingClientRect();
   const el = document.createElement('div');
-  document.querySelector(`.bubble${mine ? '.mine' : ':not(.mine)'}`)?.remove();
-  el.className = mine ? 'bubble mine' : 'bubble';
-  el.append(face(REACTIONS[i], mine ? 58 : 96));
+  document.querySelector(mine ? '.bubble.mine' : card ? `.bubble[data-from="${from}"]` : '.bubble:not(.mine)')?.remove();
+  el.className = mine ? 'bubble mine' : card ? 'bubble small' : 'bubble';
+  if (card) el.dataset.from = from;
+  el.append(face(REACTIONS[i], mine || card ? 58 : 96));
   el.setAttribute('role', 'img');
   el.setAttribute('aria-label', MOODS[REACTIONS[i]]);
-  el.style.left = `${place.left + place.width / 2}px`;
-  el.style.top = `${place.top + place.height * (mine ? (early ? 0.85 : 0.5) : 0.2)}px`;
+  el.style.left = `${place.left + (card ? place.width - 38 : place.width / 2)}px`;
+  el.style.top = `${place.top + place.height * (card ? 0.5 : mine ? (early ? 0.85 : 0.5) : 0.2)}px`;
   document.body.append(el);
   setTimeout(() => el.remove(), 2000);
   if (!mine) { sound.play('pick'); buzz('light'); }
@@ -501,35 +659,45 @@ const make = (tag, className, ...kids) => {
 };
 const percent = (a, b) => (b ? `${Math.round((100 * a) / b)}%` : '0%');
 
-// Klassik / Arsenal almashtirgichi: bosh sahifa, profil va reytingda bir xil.
+// Bir nechta variantdan bittasi: rejim, odamlar soni, reyting jadvali.
 const MODE_NAMES = { classic: 'Klassik', arsenal: 'Arsenal' };
-let mode = localStorage.getItem('dj-mode') === 'arsenal' ? 'arsenal' : 'classic';
-function modeSwitch(id, onPick) {
-  $(id).append(...Object.entries(MODE_NAMES).map(([m, name]) => {
+const TABLES = { ...MODE_NAMES, trio: '3 kishi', team: '2 vs 2' };
+const SIZES = { 2: '2 kishi', 3: '3 kishi', 4: '2 vs 2' };
+function picker(id, options, onPick) {
+  $(id).append(...Object.entries(options).map(([key, name]) => {
     const b = make('button', '', name);
-    b.dataset.mode = m;
+    b.dataset.key = key;
     b.setAttribute('role', 'radio');
-    b.onclick = () => { setMode(m); onPick?.(); };
+    b.onclick = () => { onPick(key); };
     return b;
   }));
 }
-function setMode(m) {
-  mode = m;
-  localStorage.setItem('dj-mode', m);
-  for (const b of document.querySelectorAll('.modes button')) b.setAttribute('aria-checked', b.dataset.mode === m);
+const mark = (id, key) => { for (const b of $(id).children) b.setAttribute('aria-checked', b.dataset.key === String(key)); };
+let mode = localStorage.getItem('dj-mode') === 'arsenal' ? 'arsenal' : 'classic';
+let size = { 3: 3, 4: 4 }[localStorage.getItem('dj-size')] ?? 2;
+let table = mode; // profil va reytingda ochiq turgan jadval
+function setMode(m) { mode = m; localStorage.setItem('dj-mode', m); mark('homeMode', m); }
+function setSize(n) {
+  size = Number(n);
+  localStorage.setItem('dj-size', size);
+  mark('homeSize', size);
+  $('create').textContent = size > 2 ? 'Do‘stlar bilan' : 'Do‘st bilan';
 }
-modeSwitch('homeMode');
+function setTable(m) { table = m; mark('cardMode', m); mark('topMode', m); }
+picker('homeMode', MODE_NAMES, setMode);
+picker('homeSize', SIZES, setSize);
 const MODE_TEXT = { classic: 'Faqat to‘plar', arsenal: 'Maxsus qurollar' };
-for (const b of $('homeMode').children) b.replaceChildren(modeArt(b.dataset.mode), make('b', '', MODE_NAMES[b.dataset.mode]), make('span', '', MODE_TEXT[b.dataset.mode]));
+for (const b of $('homeMode').children) b.replaceChildren(modeArt(b.dataset.key), make('b', '', MODE_NAMES[b.dataset.key]), make('span', '', MODE_TEXT[b.dataset.key]));
 $('practice').prepend(face('smug', 40));
 $('openCode').onclick = () => {
   $('joinForm').hidden = false;
   $('foot').hidden = true;
   $('code').focus();
 };
-modeSwitch('cardMode', () => net.send({ t: 'profile', mode }));
-modeSwitch('topMode', () => net.send({ t: 'top', mode }));
+picker('cardMode', TABLES, (m) => { setTable(m); net.send({ t: 'profile', mode: table }); });
+picker('topMode', TABLES, (m) => { setTable(m); net.send({ t: 'top', mode: table }); });
 setMode(mode);
+setSize(size);
 
 let card = null; // profil sahifasida ko'rsatilgan statistika (tanlangan rejimniki)
 function setMe({ me: next, saved }) {
@@ -554,14 +722,14 @@ function renderCard() {
 }
 
 function renderProfile(m) {
-  if (screen !== 'profile' || (m.mode ?? 'classic') !== mode) return;
+  if (screen !== 'profile' || (m.mode ?? 'classic') !== table) return;
   if (!m.me) return toast('Profil hozircha ochilmadi. Birozdan keyin urinib ko‘ring.');
   card = m.me;
   renderCard();
   $('recentTitle').hidden = !m.recent.length;
   $('recent').replaceChildren(...m.recent.map((g) => make('li', '',
     badge(g.avatar, 36),
-    make('div', 'who', make('b', '', g.name), make('span', '', g.won ? 'G‘alaba' : 'Mag‘lubiyat')),
+    make('div', 'who', make('b', '', g.name), make('span', '', g.place ? `${g.place}-o‘rin` : g.won ? 'G‘alaba' : 'Mag‘lubiyat')),
     make('span', g.delta < 0 ? 'num down' : 'num', signed(g.delta)))));
 }
 
@@ -571,7 +739,7 @@ function topRow(p, place, mine) {
     make('span', 'num', p.rating));
 }
 function renderTop(m) {
-  if (screen !== 'top' || (m.mode ?? 'classic') !== mode) return;
+  if (screen !== 'top' || (m.mode ?? 'classic') !== table) return;
   const { rows } = m;
   $('topNote').textContent = !rows ? 'Reyting hozircha ochilmadi. Birozdan keyin urinib ko‘ring.'
     : !rows.length ? 'Hali hech kim o‘ynamagan. Birinchi bo‘ling!'
@@ -610,12 +778,14 @@ $('meChip').onclick = () => {
   $('recent').replaceChildren();
   show('profile');
   card = me;
-  if (mode === 'classic') renderCard();
+  setTable({ 3: 'trio', 4: 'team' }[size] ?? mode);
+  if (table === 'classic') renderCard();
   else card = { ...me, rating: 1000, place: null, games: 0, wins: 0, shots: 0, hits: 0, sunk: 0, bestStreak: 0 }, renderCard();
-  net.send({ t: 'profile', mode });
+  net.send({ t: 'profile', mode: table });
 };
 $('openTop').onclick = () => {
-  if (!net.send({ t: 'top', mode })) return toast('Aloqa yo‘q, biroz kuting.');
+  setTable({ 3: 'trio', 4: 'team' }[size] ?? mode);
+  if (!net.send({ t: 'top', mode: table })) return toast('Aloqa yo‘q, biroz kuting.');
   $('topNote').hidden = false;
   $('topNote').textContent = 'Yuklanyapti…';
   $('topList').replaceChildren();
@@ -637,8 +807,8 @@ function leave() {
 }
 function askLeave() {
   if (screen === 'profile' || screen === 'top') show('home');
-  else if (state?.phase === 'battle') {
-    $('confirmText').textContent = state.foe.bot ? 'O‘yin tugamadi. Baribir chiqasizmi?' : 'Chiqsangiz, g‘alaba raqibga yoziladi.';
+  else if (state?.phase === 'battle' && !state.me.out) {
+    $('confirmText').textContent = state.foes.some((f) => f.bot) ? 'O‘yin tugamadi. Baribir chiqasizmi?' : team(state) ? 'Chiqsangiz, sherigingiz yolg‘iz qoladi.' : trio(state) ? 'Chiqsangiz, sizga oxirgi o‘rin yoziladi.' : 'Chiqsangiz, g‘alaba raqibga yoziladi.';
     $('confirm').showModal();
   }
   else leave();

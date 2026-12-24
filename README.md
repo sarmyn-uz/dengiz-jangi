@@ -42,6 +42,12 @@ profil va reyting bo'lmaydi.
 ## Tasodifiy raqib
 `find` so'rovi shu rejimdagi ochiq xonani (`room.open`) topadi, bo'lmasa yangisini ochib kutadi. Qidirayotgan sahifa har 5 soniyada `ping` yuboradi; 12 soniya jim qolgan o'yinchi raqib qilib berilmaydi. O'yin do'st bilan o'ynagandek reytingga yoziladi.
 
+## Uch kishilik
+`Game(mode, 3)`: navbat aylana bo'ylab, nishonni o'yinchi tanlaydi (`at` — raqib o'rni), tegsa yana otadi. Otishlar hammaga ko'rinadi, radar natijasi faqat uni ishlatganga. Kemalari tugagan yoki chiqib ketgan o'yinchi 3-o'rinni oladi, qolgan ikkisi davom etadi. `fill` bo'sh joylarga kompyuter raqiblarni o'tqazadi (natija yozilmaydi). Reyting alohida: `trio` jadvali, har juftlik natijasi yarim ball beradi.
+
+## 2 vs 2
+`Game(mode, 4)`: jamoaga bitta dengiz, eni 10, bo'yi 14 (`TEAM_ROWS`), har kimga 7 ta kema (`TEAM_FLEET`). `game.teams[i]` nishon sifatida oddiy o'yinchi o'rnida turadi. Navbat doim jamoadan jamoaga o'tadi, jamoa ichida sheriklar almashadi. Joylash paytida har bir surish `draft` bo'lib serverga boradi va sherikka ko'rinadi; sherikniki bilan to'qnashsa server `fix` bilan qaytaradi. Kutish xonasida `side` jamoani almashtiradi. Reyting: `team` jadvali; jangni tashlab ketgan odam jamoasi yutsa ham ball olmaydi.
+
 ## Arsenal rejimi
 
 Jangdan oldin 15 tangaga to'plam yig'iladi (`docs/js/rules.js`, `WEAPONS`):

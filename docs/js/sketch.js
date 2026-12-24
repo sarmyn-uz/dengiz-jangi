@@ -215,16 +215,16 @@ export function ship(c, x, y, len, h, s, d, look = 'ok') {
 }
 
 // ---------- suv ----------
-export function water(w, d, { base, deep, light }) {
-  const el = sheet(w * d, w * d), c = el.getContext('2d');
+export function water(w, d, { base, deep, light }, H = w) {
+  const el = sheet(w * d, H * d), c = el.getContext('2d');
   c.scale(d, d);
   c.fillStyle = base;
-  c.fillRect(0, 0, w, w);
-  for (let i = 0; i < 46; i++) wash(c, rnd(i) * w, rnd(i + 99) * w, w * (0.1 + rnd(i + 7) * 0.2), i % 5 < 3 ? deep : light, 0.2);
+  c.fillRect(0, 0, w, H);
+  for (let i = 0; i < 46 * (H / w); i++) wash(c, rnd(i) * w, rnd(i + 99) * H, w * (0.1 + rnd(i + 7) * 0.2), i % 5 < 3 ? deep : light, 0.2);
   // gravyuradagi kabi to'lqin shtrixlari
   const k = w / 370, step = Math.max(3.4, 6.4 * k);
   let n = 0;
-  for (let y = step; y < w; y += step)
+  for (let y = step; y < H; y += step)
     for (let x = -10 * k; x < w; n++) {
       const l = (9 + rnd(n) * 20) * Math.max(0.6, k);
       const density = 0.5 + 0.5 * Math.sin(x / (47 * k) + Math.sin(y / (31 * k)) * 2.2);
