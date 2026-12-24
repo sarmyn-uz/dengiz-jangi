@@ -19,15 +19,17 @@ Sinash uchun ikkita brauzer oynasi oching: birida xona oching, ikkinchisida kodn
 - `server/game.js` — o'yin mantig'i. `view()` o'yinchiga faqat ko'rishi mumkin bo'lgan holatni beradi.
 - `server/index.js` — HTTP, WebSocket va xonalar (xotirada saqlanadi).
 
-## Joylashtirish (bepul)
+## Manzillar
 
-1. **GitHub**: ochiq (public) repo yarating, kodni `main` ga yuklang.
-2. **Render** (server): New → Blueprint → shu repo. `BOT_TOKEN` ga BotFather bergan tokenni yozing.
-   Tokenni hech qachon kodga yozmang.
-3. **`docs/js/config.js`**: `SERVER_URL` ga `wss://<nom>.onrender.com`, `BOT_USERNAME` ga bot nomini yozing.
-4. **GitHub Pages** (sahifa): Settings → Pages → Deploy from a branch → `main`, `/docs`.
-5. **BotFather**: `/newapp` → botni tanlang → Web App URL: `https://<login>.github.io/<repo>/`.
-   Berilgan qisqa nomni `config.js` dagi `APP_NAME` ga yozib, yana push qiling.
+- Bot: https://t.me/dengiz_jangi_oyin_bot (Mini App va menyu tugmasi BotFather'da sozlangan)
+- Sahifa: https://sarmyn-uz.github.io/dengiz-jangi/ — GitHub Pages, `main` dagi `/docs`, push'dan keyin o'zi yangilanadi
+- Server: https://dengiz-jangi.onrender.com — Render (free, Frankfurt)
+
+`server/` yoki `docs/js/rules.js` o'zgarsa, Render'da qo'lda **Manual Deploy → Deploy latest commit** bosing:
+repo ochiq havola orqali ulangan, shuning uchun server o'zi yangilanmaydi.
+
+Ixtiyoriy: Render'da `BOT_TOKEN` o'zgaruvchisi berilsa, o'yinchi ismi Telegram imzosi bilan tekshiriladi.
+Tokenni hech qachon kodga yozmang.
 
 ## Bepul Render cheklovlari
 
