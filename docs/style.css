@@ -3,9 +3,11 @@
   --ink: #16222c;
   --soft: #4d5c66;
   --red: #a8322a;
-  --vh: 100dvh;
+  /* Telegram'ning viewportStableHeight qiymati eskirib qolishi mumkin, shuning uchun ishlatilmaydi */
+  --vh: 100vh;
   --serif: 'Alegreya', Georgia, serif;
 }
+@supports (height: 100dvh) { :root { --vh: 100dvh; } }
 * { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
 html { background: var(--paper); }
@@ -83,11 +85,11 @@ input::placeholder { color: #c3ced0; text-transform: none; font-weight: 500; opa
 }
 
 .board { display: block; aspect-ratio: 1; touch-action: none; transition: opacity .25s; }
-#placeBoard { width: min(100%, var(--vh) - 235px); }
+#placeBoard { width: min(100%, max(240px, var(--vh) - 235px)); }
 #battle { gap: 8px; }
-#foeBoard { width: min(100%, (var(--vh) - 150px) / 1.46); cursor: crosshair; }
+#foeBoard { width: min(100%, max(240px, (var(--vh) - 150px) / 1.46)); cursor: crosshair; }
 .bottom {
-  width: min(100%, (var(--vh) - 150px) / 1.46); min-width: 280px;
+  width: min(100%, max(240px, (var(--vh) - 150px) / 1.46)); min-width: 280px;
   display: grid; grid-template-columns: 46% 1fr; gap: 12px; align-items: center;
 }
 .mini { width: 100%; touch-action: auto; }

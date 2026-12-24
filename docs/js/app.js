@@ -17,9 +17,6 @@ if (inTelegram) {
   const can = (v) => tg.isVersionAtLeast(v);
   if (can('6.1')) { tg.setHeaderColor('#e8ebe6'); tg.setBackgroundColor('#e8ebe6'); }
   if (can('7.7')) tg.disableVerticalSwipes(); // kemani surganda ilova yopilib ketmasin
-  const size = () => document.documentElement.style.setProperty('--vh', `${tg.viewportStableHeight || innerHeight}px`);
-  tg.onEvent('viewportChanged', size);
-  size();
 }
 const buzz = (kind) => {
   if (!inTelegram || !tg.isVersionAtLeast('6.1')) return;
