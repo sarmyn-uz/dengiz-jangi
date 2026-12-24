@@ -1,0 +1,157 @@
+// O'yinchilar, statistika va reyting. SQL bitta: serverda Postgres (pg), lokalda va testda PGlite.
+const SCHEMA = `
+create table if not exists players (
+  id bigint primary key,
+  name text not null,
+  custom boolean not null default false,
+  avatar text not null default 'anchor',
+  rating int not null default 1000,
+  games int not null default 0,
+  wins int not null default 0,
+  shots int not null default 0,
+  hits int not null default 0,
+  sunk int not null default 0,
+  streak int not null default 0,
+  best_streak int not null default 0,
+  created_at timestamptz not null default now()
+);
+create index if not exists players_top on players (rating desc, wins desc) where games > 0;
+create table if not exists games (
+  id bigserial primary key,
+  at timestamptz not null default now(),
+  winner bigint not null references players(id),
+  loser bigint not null references players(id),
+  reason text not null,
+  win_delta int not null,
+  lose_delta int not null
+);
+create index if not exists games_winner on games (winner, id desc);
+create index if not exists games_loser on games (loser, id desc);
+`;
+
+const K = 32;
+const FLOOR = 100;
+// Bir xil juftlik kuniga shuncha o'yindan keyin reyting olmaydi (kelishib ball yig'ishga qarshi).
+export const PAIR_LIMIT = 5;
+
+export function elo(winner, loser) {
+  const expected = 1 / (1 + 10 ** ((loser - winner) / 400));
+  const d = Math.max(1, Math.round(K * (1 - expected)));
+  return { win: d, lose: -Math.min(d, Math.max(0, loser - FLOOR)) };
+}
+
+export class Store {
+  // db: { query(sql, params) -> { rows }, tx(fn(query)) }
+  constructor(db) {
+    this.db = db;
+  }
+
+  static async open(db, { exec }) {
+    await exec(SCHEMA);
+    return new Store(db);
+  }
+
+  async login(id, name) {
+    const { rows } = await this.db.query(
+      `insert into players (id, name) values ($1, $2)
+       on conflict (id) do update set name = case when players.custom then players.name else excluded.name end
+       returning *`, [id, name]);
+    return this.full(rows[0]);
+  }
+
+  async edit(id, { name, avatar }) {
+    const { rows } = await this.db.query(
+      `update players set custom = custom or name <> $2, name = $2, avatar = $3 where id = $1 returning *`, [id, name, avatar]);
+    return rows[0] && this.full(rows[0]);
+  }
+
+  async get(id) {
+    const { rows } = await this.db.query('select * from players where id = $1', [id]);
+    return rows[0] && this.full(rows[0]);
+  }
+
+  async full(p) {
+    let place = null;
+    if (p.games > 0) {
+      const { rows } = await this.db.query(
+        'select count(*)::int as n from players where games > 0 and (rating, wins, -id) > ($1::int, $2::int, -$3::bigint)',
+        [p.rating, p.wins, p.id]);
+      place = rows[0].n + 1;
+    }
+    return {
+      id: Number(p.id), name: p.name, avatar: p.avatar, rating: p.rating, place,
+      games: p.games, wins: p.wins, shots: p.shots, hits: p.hits, sunk: p.sunk,
+      streak: p.streak, bestStreak: p.best_streak,
+    };
+  }
+
+  async recent(id, limit = 6) {
+    const { rows } = await this.db.query(
+      `select g.at, g.winner = $1 as won, case when g.winner = $1 then g.win_delta else g.lose_delta end as delta, o.name, o.avatar
+       from games g join players o on o.id = case when g.winner = $1 then g.loser else g.winner end
+       where g.winner = $1 or g.loser = $1 order by g.id desc limit $2`, [id, limit]);
+    return rows.map((r) => ({ at: new Date(r.at).getTime(), won: r.won, delta: r.delta, name: r.name, avatar: r.avatar }));
+  }
+
+  async top(limit = 50) {
+    const { rows } = await this.db.query(
+      `select id, name, avatar, rating, wins, games from players where games > 0
+       order by rating desc, wins desc, id limit $1`, [limit]);
+    return rows.map((r) => ({ ...r, id: Number(r.id) }));
+  }
+
+  // winner/loser: { id, shots, hits, sunk }
+  async record({ winner, loser, reason }) {
+    return this.db.tx(async (query) => {
+      // id tartibida qulflaymiz, shunda ikki o'yin bir-birini kutib qolmaydi
+      const { rows } = await query('select id, rating from players where id = $1 or id = $2 order by id for update', [winner.id, loser.id]);
+      const rating = (id) => rows.find((r) => Number(r.id) === id).rating;
+      const played = await query(
+        `select count(*)::int as n from games where at > now() - interval '1 day'
+         and ((winner = $1 and loser = $2) or (winner = $2 and loser = $1))`, [winner.id, loser.id]);
+      const d = played.rows[0].n < PAIR_LIMIT ? elo(rating(winner.id), rating(loser.id)) : { win: 0, lose: 0 };
+      const save = (p, won, delta) => query(
+        `update players set rating = rating + $2, games = games + 1, wins = wins + $3, shots = shots + $4, hits = hits + $5, sunk = sunk + $6,
+         streak = case when $3 = 1 then streak + 1 else 0 end,
+         best_streak = greatest(best_streak, case when $3 = 1 then streak + 1 else 0 end)
+         where id = $1`, [p.id, delta, won, p.shots, p.hits, p.sunk]);
+      await save(winner, 1, d.win);
+      await save(loser, 0, d.lose);
+      await query('insert into games (winner, loser, reason, win_delta, lose_delta) values ($1, $2, $3, $4, $5)',
+        [winner.id, loser.id, reason, d.win, d.lose]);
+      return { win: d.win, lose: d.lose, winnerRating: rating(winner.id) + d.win, loserRating: rating(loser.id) + d.lose };
+    });
+  }
+}
+
+export async function openPostgres(url) {
+  const { default: pg } = await import('pg');
+  const pool = new pg.Pool({ connectionString: url, max: 3, idleTimeoutMillis: 10_000, connectionTimeoutMillis: 8000, query_timeout: 8000 });
+  pool.on('error', (e) => console.log('baza:', e.code ?? e.name));
+  const db = {
+    query: (sql, params) => pool.query(sql, params),
+    async tx(fn) {
+      const c = await pool.connect();
+      try {
+        await c.query('begin');
+        const out = await fn((sql, params) => c.query(sql, params));
+        await c.query('commit');
+        c.release();
+        return out;
+      } catch (e) {
+        await c.query('rollback').catch(() => {});
+        c.release(e);
+        throw e;
+      }
+    },
+  };
+  return Store.open(db, { exec: (sql) => pool.query(sql) });
+}
+
+// Lokal ishlab chiqish va testlar uchun: dir berilmasa xotirada.
+export async function openLocal(dir) {
+  const { PGlite } = await import('@electric-sql/pglite');
+  const lite = await PGlite.create(dir);
+  const db = { query: (sql, params) => lite.query(sql, params), tx: (fn) => lite.transaction((t) => fn((sql, params) => t.query(sql, params))) };
+  return Store.open(db, { exec: (sql) => lite.exec(sql) });
+}

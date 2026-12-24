@@ -2,6 +2,7 @@ import { SIZE, inside, shipCells, validFleet } from '../docs/js/rules.js';
 
 // Maydon belgilari: '.' noma'lum, 'o' xato, '-' avtomatik bo'sh (cho'kkan kema atrofi),
 // 'x' tegdi, '#' cho'kdi.
+const noStats = () => ({ shots: 0, hits: 0, sunk: 0 });
 const emptyShots = () => Array(SIZE * SIZE).fill('.');
 
 export class Game {
@@ -22,7 +23,7 @@ export class Game {
 
   add(info) {
     if (this.players.length >= 2 || this.phase !== 'waiting') return null;
-    const p = { ...info, wins: 0, ships: null, shots: emptyShots(), rematch: false, left: false };
+    const p = { ...info, wins: 0, ships: null, shots: emptyShots(), rematch: false, left: false, stats: noStats(), delta: null };
     this.players.push(p);
     if (this.players.length === 2) this.startPlacing();
     return p;
@@ -30,8 +31,10 @@ export class Game {
 
   startPlacing() {
     this.phase = 'placing';
+    this.round = (this.round ?? 0) + 1;
+    this.settled = false;
     this.turn = this.winner = this.reason = this.last = null;
-    for (const p of this.players) Object.assign(p, { ships: null, shots: emptyShots(), rematch: false });
+    for (const p of this.players) Object.assign(p, { ships: null, shots: emptyShots(), rematch: false, stats: noStats(), delta: null });
   }
 
   place(p, ships) {
@@ -54,15 +57,18 @@ export class Game {
 
     const ship = foe.ships.find((s) => shipCells(s).some(([cx, cy]) => cx === x && cy === y));
     let result = 'miss';
+    p.stats.shots++;
     if (!ship) {
       foe.shots[at] = 'o';
       this.turn = foe;
     } else {
       foe.shots[at] = 'x';
       ship.hits++;
+      p.stats.hits++;
       result = 'hit';
       if (ship.hits === ship.len) {
         result = 'sunk';
+        p.stats.sunk++;
         this.markSunk(foe, ship);
         if (foe.ships.every((s) => s.hits === s.len)) this.finish(p, 'sunk');
       }
@@ -126,12 +132,12 @@ export class Game {
       reason: this.reason,
       last: this.last && { ...this.last, by: who(this.last.by) },
       me: {
-        name: p.name, wins: p.wins, rematch: p.rematch, ready: !!p.ships,
+        name: p.name, avatar: p.avatar, rating: p.rating, delta: p.delta, wins: p.wins, rematch: p.rematch, ready: !!p.ships,
         ships: p.ships?.map(clean) ?? null,
         shots: p.shots.join(''),
       },
       foe: foe && {
-        name: foe.name, wins: foe.wins, rematch: foe.rematch, ready: !!foe.ships,
+        name: foe.name, avatar: foe.avatar, rating: foe.rating, wins: foe.wins, rematch: foe.rematch, ready: !!foe.ships,
         online: !!foe.online, left: foe.left,
         ships: (foe.ships ?? []).filter((s) => s.hits === s.len || this.phase === 'finished').map(clean),
         shots: foe.shots.join(''),

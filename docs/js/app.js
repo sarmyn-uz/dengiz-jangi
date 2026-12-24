@@ -1,9 +1,10 @@
 import { CONFIG } from './config.js';
-import { FLEET, REACTIONS, REACT_COOLDOWN, randomFleet } from './rules.js';
+import { BADGES, FLEET, REACTIONS, REACT_COOLDOWN, randomFleet, rankOf } from './rules.js';
 import { ship as drawShip } from './sketch.js';
 import { Board, scene } from './board.js';
 import { hero, compass } from './scenes.js';
 import { face } from './faces.js';
+import { badge } from './badges.js';
 import { Net } from './net.js';
 import * as sound from './sound.js';
 import * as music from './music.js';
@@ -45,7 +46,11 @@ const saveSession = (s) => {
   if (s) store.setItem('dj-session', JSON.stringify(s));
   else store.removeItem('dj-session');
 };
-const hello = (m) => ({ ...m, name: tg?.initDataUnsafe?.user?.first_name, initData: tg?.initData || undefined });
+const query = new URLSearchParams(location.search);
+// ?dev=1&name=Ali: faqat `npm run dev` serverida ishlaydigan sinov o'yinchisi
+const dev = Number(query.get('dev')) || undefined;
+let me = null; // profil: faqat Telegram orqali kirganda bo'ladi
+const hello = (m) => ({ ...m, name: tg?.initDataUnsafe?.user?.first_name ?? query.get('name') ?? undefined, initData: tg?.initData || undefined });
 
 if (/^[A-Z0-9]{6}$/.test(linkCode) && session?.code !== linkCode) {
   saveSession(null);
@@ -69,7 +74,7 @@ function show(name) {
   else {
     tg.BackButton.show();
     if (name === 'waiting') tg.disableClosingConfirmation();
-    else tg.enableClosingConfirmation();
+    else if (name === 'placing' || name === 'battle') tg.enableClosingConfirmation();
   }
 }
 
@@ -88,11 +93,13 @@ function goHome() {
   setReact(false);
   $('confirm').close();
   show('home');
+  if (me) net.send(hello({ t: 'auth', dev })); // o'yindan keyingi reyting
 }
 
 // ---------- tarmoq ----------
 const net = new Net({
   onOpen() {
+    if (inTelegram || dev) net.send(hello({ t: 'auth', dev }));
     if (session) net.send({ t: 'resume', ...session });
     else if (pending) net.send(pending);
   },
@@ -110,11 +117,15 @@ const net = new Net({
       queue = queue.then(() => mine === epoch && render(m)).catch(console.error);
     } else if (m.t === 'react') {
       if (state?.foe && REACTIONS[m.i]) bubble(m.i, false);
-    } else if (m.t === 'error') onError(m.code);
+    } else if (m.t === 'me') setMe(m);
+    else if (m.t === 'profile') renderProfile(m);
+    else if (m.t === 'top') renderTop(m);
+    else if (m.t === 'error') onError(m.code);
   },
 });
 
 function onError(code) {
+  if (code === 'not_saved') return toast('Saqlanmadi. Birozdan keyin urinib ko‘ring.');
   if (code === 'no_session') {
     const was = session?.code;
     goHome();
@@ -205,7 +216,9 @@ function renderBattle(s, prev) {
     : !s.foe.online ? 'Raqib aloqada emas…'
     : myTurn ? 'Sizning navbatingiz' : 'Raqib nishonga olyapti…';
 
-  $('foeName').textContent = s.foe.name;
+  $('foeName').replaceChildren(...(s.foe.avatar ? [badge(s.foe.avatar, 30)] : []), s.foe.name);
+  $('foeRank').textContent = s.foe.rating ? `${rankOf(s.foe.rating)}, ${s.foe.rating}` : '';
+  $('foeRank').hidden = !s.foe.rating;
   $('fleetBox').hidden = over;
   $('resultBox').hidden = !over;
   renderFleet(s.foe.ships.filter((x) => x.sunk));
@@ -213,6 +226,9 @@ function renderBattle(s, prev) {
   if (over) {
     music.play('sea');
     $('score').textContent = `${s.me.wins} : ${s.foe.wins}`;
+    const { delta, rating } = s.me;
+    $('gain').hidden = delta === null || delta === undefined;
+    $('gain').textContent = `Reyting ${rating} (${signed(delta)})`;
     const btn = $('rematch');
     btn.hidden = s.foe.left;
     btn.disabled = s.me.rematch;
@@ -339,12 +355,118 @@ addEventListener('pointerdown', (e) => {
   if (!e.target.closest('#tray, #react')) openTray(false);
 });
 
+// ---------- profil va reyting ----------
+const signed = (n) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
+const make = (tag, className, ...kids) => {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  el.append(...kids);
+  return el;
+};
+const percent = (a, b) => (b ? `${Math.round((100 * a) / b)}%` : '0%');
+
+function setMe({ me: next, saved }) {
+  me = next;
+  $('meChip').hidden = !me;
+  if (!me) return;
+  $('meChip').replaceChildren(badge(me.avatar, 40), make('b', '', me.name), make('span', '', me.rating));
+  if (saved) { openEdit(false); toast('Saqlandi.'); }
+  if (screen === 'profile') renderCard();
+}
+
+function renderCard() {
+  $('cardBadge').replaceChildren(badge(me.avatar, 120));
+  $('cardName').textContent = me.name;
+  $('cardRank').textContent = `${rankOf(me.rating)}, ${me.rating} ball` + (me.place ? `, ${me.place}-o‘rin` : '');
+  const cells = [
+    ['O‘yin', me.games], ['G‘alaba', me.wins], ['Yutish', percent(me.wins, me.games)],
+    ['Aniqlik', percent(me.hits, me.shots)], ['Cho‘ktirgan', me.sunk], ['Eng uzun seriya', me.bestStreak],
+  ];
+  $('stats').replaceChildren(...cells.map(([name, value]) => make('div', '', make('dt', '', name), make('dd', '', value))));
+}
+
+function renderProfile(m) {
+  if (screen !== 'profile') return;
+  if (!m.me) return toast('Profil hozircha ochilmadi. Birozdan keyin urinib ko‘ring.');
+  setMe(m);
+  $('recentTitle').hidden = !m.recent.length;
+  $('recent').replaceChildren(...m.recent.map((g) => make('li', '',
+    badge(g.avatar, 36),
+    make('div', 'who', make('b', '', g.name), make('span', '', g.won ? 'G‘alaba' : 'Mag‘lubiyat')),
+    make('span', g.delta < 0 ? 'num down' : 'num', signed(g.delta)))));
+}
+
+function topRow(p, place, mine) {
+  return make('li', mine ? 'mine' : '', make('span', 'place', place), badge(p.avatar, 40),
+    make('div', 'who', make('b', '', p.name), make('span', '', `${rankOf(p.rating)}, ${p.wins} g‘alaba`)),
+    make('span', 'num', p.rating));
+}
+function renderTop(m) {
+  if (screen !== 'top') return;
+  const { rows } = m;
+  $('topNote').textContent = !rows ? 'Reyting hozircha ochilmadi. Birozdan keyin urinib ko‘ring.'
+    : !rows.length ? 'Hali hech kim o‘ynamagan. Birinchi bo‘ling!'
+    : m.me && !m.me.place ? 'Birinchi o‘yiningizdan keyin shu yerda ko‘rinasiz.' : '';
+  $('topNote').hidden = !$('topNote').textContent;
+  const list = (rows ?? []).map((p, i) => topRow(p, i + 1, p.mine));
+  if (m.me?.place && !rows?.some((p) => p.mine)) list.push(topRow(m.me, m.me.place, true));
+  $('topList').replaceChildren(...list);
+}
+
+let draft; // tahrirda tanlangan belgi
+function openEdit(on) {
+  $('card').hidden = on;
+  $('editForm').hidden = !on;
+  if (!on) return;
+  $('nick').value = me.name;
+  pickBadge(me.avatar);
+}
+function pickBadge(kind) {
+  draft = kind;
+  for (const b of $('badges').children) b.setAttribute('aria-checked', b.dataset.kind === kind);
+}
+const BADGE_NAMES = { anchor: 'Langar', wheel: 'Shturval', compass: 'Kompas', lighthouse: 'Mayoq', octopus: 'Sakkizoyoq', buoy: 'Qutqaruv halqasi', ship: 'Yelkanli kema', captain: 'Kapitan' };
+$('badges').append(...BADGES.map((kind) => {
+  const b = make('button', '', badge(kind, 60));
+  b.type = 'button';
+  b.dataset.kind = kind;
+  b.setAttribute('role', 'radio');
+  b.setAttribute('aria-label', BADGE_NAMES[kind]);
+  b.onclick = () => pickBadge(kind);
+  return b;
+}));
+$('meChip').onclick = () => {
+  openEdit(false);
+  $('recentTitle').hidden = true;
+  $('recent').replaceChildren();
+  show('profile');
+  renderCard();
+  net.send({ t: 'profile' });
+};
+$('openTop').onclick = () => {
+  if (!net.send({ t: 'top' })) return toast('Aloqa yo‘q, biroz kuting.');
+  $('topNote').hidden = false;
+  $('topNote').textContent = 'Yuklanyapti…';
+  $('topList').replaceChildren();
+  show('top');
+};
+$('editMe').onclick = () => openEdit(true);
+$('editCancel').onclick = () => openEdit(false);
+$('editForm').onsubmit = (e) => {
+  e.preventDefault();
+  const name = $('nick').value.trim();
+  if (!name) return toast('Ismingizni yozing.');
+  $('nick').blur();
+  if (!net.send({ t: 'edit', name, avatar: draft })) toast('Aloqa yo‘q, biroz kuting.');
+};
+
 function leave() {
   net.send({ t: 'leave' });
   goHome();
 }
 function askLeave() {
-  if (state?.phase === 'battle') $('confirm').showModal();
+  if (screen === 'profile' || screen === 'top') show('home');
+  else if (state?.phase === 'battle') $('confirm').showModal();
   else leave();
 }
 $('leave').onclick = $('exit').onclick = askLeave;

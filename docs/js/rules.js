@@ -4,6 +4,11 @@ export const SIZE = 10;
 export const REACTIONS = ['salute', 'laugh', 'shock', 'angry', 'cry', 'smug'];
 export const REACT_COOLDOWN = 1000; // ms
 
+// Profil belgilari va reytingga qarab unvonlar.
+export const BADGES = ['anchor', 'wheel', 'compass', 'lighthouse', 'octopus', 'buoy', 'ship', 'captain'];
+const RANKS = [[1500, 'Admiral'], [1300, 'Kapitan'], [1150, 'Shturman'], [1050, 'Bosman'], [950, 'Matros'], [0, 'Yunga']];
+export const rankOf = (rating) => RANKS.find(([from]) => rating >= from)[1];
+
 export const FLEET = [4, 3, 3, 2, 2, 2, 1, 1, 1, 1];
 
 // Kema: { x, y, len, h } — h=true gorizontal, (x, y) chap/yuqori katak.

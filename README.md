@@ -12,11 +12,15 @@ npm test
 
 Sinash uchun ikkita brauzer oynasi oching: birida xona oching, ikkinchisida kodni kiriting.
 
+Profil va reytingni lokal sinash: `npm run dev`, so'ng `http://localhost:3000/?dev=1&name=Ali` va
+`http://localhost:3000/?dev=2&name=Vali`. Baza `.data/` papkasida bo'ladi, bu kirish faqat `--dev` bilan ishlaydi.
+
 ## Tuzilishi
 
 - `docs/` — sahifa (HTML, CSS, JS, Canvas). Yig'ish (build) kerak emas.
 - `docs/js/rules.js` — kema joylash qoidalari, server ham shuni ishlatadi.
 - `server/game.js` — o'yin mantig'i. `view()` o'yinchiga faqat ko'rishi mumkin bo'lgan holatni beradi.
+- `server/store.js` — profil, statistika va reyting (Postgres). Jadvallar o'zi yaratiladi.
 - `server/index.js` — HTTP, WebSocket va xonalar (xotirada saqlanadi).
 
 ## Manzillar
@@ -30,6 +34,14 @@ repo ochiq havola orqali ulangan, shuning uchun server o'zi yangilanmaydi.
 
 Render'da `BOT_TOKEN` o'zgaruvchisi kerak: server ishga tushganda botning `/start` javobini o'zi ulaydi
 (`server/bot.js`) va o'yinchi ismini Telegram imzosi bilan tekshiradi. Tokenni hech qachon kodga yozmang.
+
+`DATABASE_URL` — Postgres (Neon) ulanish manzili, u ham faqat Render'da turadi. Usiz o'yin ishlaydi, lekin
+profil va reyting bo'lmaydi.
+
+## Reyting
+
+Elo, boshlanishi 1000. Faqat ikkala o'yinchi ham Telegram orqali kirgan o'yinlar yoziladi. Bir juftlik kuniga
+5 o'yingacha reyting oladi. 10 ta otishdan oldin tashlab ketilgan o'yin hisoblanmaydi.
 
 ## Bepul Render cheklovlari
 

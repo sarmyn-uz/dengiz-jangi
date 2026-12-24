@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { randomBytes, randomInt } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { Game } from './game.js';
-import { REACTIONS, REACT_COOLDOWN } from '../docs/js/rules.js';
+import { BADGES, REACTIONS, REACT_COOLDOWN } from '../docs/js/rules.js';
 import { verifyInitData } from './telegram.js';
 import { WEBHOOK_PATH, registerWebhook, replyTo, validSecret } from './bot.js';
 
@@ -18,7 +18,14 @@ const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // adashtiradigan 0/O, 1/I
 const MAX_ROOMS = 2000;
 const ROOM_TTL = 60 * 60_000; // hech kim ulanmagan xona shuncha turadi
 
-export function createServer({ botToken = '', awayMs = 120_000 } = {}) {
+const MIN_SHOTS = 10; // bundan oldin tashlab ketilgan o'yin hisobga olinmaydi
+
+const cleanName = (raw) => {
+  const name = (typeof raw === 'string' ? raw : '').replace(/[\p{C}\s]+/gu, ' ').trim();
+  return [...name].slice(0, 20).join('');
+};
+
+export function createServer({ botToken = '', awayMs = 120_000, store = null, devLogin = false } = {}) {
   const rooms = new Map();
 
   const server = http.createServer(async (req, res) => {
@@ -69,6 +76,37 @@ export function createServer({ botToken = '', awayMs = 120_000 } = {}) {
     for (const p of room.game.players) send(p.ws, { t: 'state', code: room.code, ...room.game.view(p) });
   }
 
+  // Baza ishlamay qolsa ham o'yin to'xtamasligi kerak.
+  async function attempt(work) {
+    if (!store) return null;
+    try {
+      return await work(store);
+    } catch (e) {
+      console.log('baza:', e.code ?? e.message);
+      return null;
+    }
+  }
+
+  // Tugagan o'yinni bir marta statistikaga yozadi. Faqat ikkala tomon ham Telegram orqali kirgan bo'lsa.
+  async function settle(room) {
+    const { game } = room;
+    if (game.phase !== 'finished' || game.settled) return;
+    game.settled = true;
+    const w = game.winner, l = game.other(w), { round, reason } = game;
+    if (!w.tgId || !l.tgId || w.tgId === l.tgId) return;
+    if (reason === 'left' && w.stats.shots + l.stats.shots < MIN_SHOTS) return;
+    const res = await attempt((s) => s.record({ reason, winner: { id: w.tgId, ...w.stats }, loser: { id: l.tgId, ...l.stats } }));
+    if (!res) return;
+    w.rating = res.winnerRating;
+    l.rating = res.loserRating;
+    if (game.round !== round) return;
+    w.delta = res.win;
+    l.delta = res.lose;
+    broadcast(room);
+  }
+
+  const publicMe = (p) => { if (!p) return null; const { id, ...rest } = p; return rest; };
+
   function newRoom() {
     let code;
     do code = Array.from({ length: 6 }, () => CODE_CHARS[randomInt(CODE_CHARS.length)]).join('');
@@ -98,6 +136,7 @@ export function createServer({ botToken = '', awayMs = 120_000 } = {}) {
       if (!['placing', 'battle'].includes(game.phase)) return;
       game.leave(p);
       broadcast(room);
+      settle(room);
     }, awayMs);
     p.away.unref();
   }
@@ -119,11 +158,13 @@ export function createServer({ botToken = '', awayMs = 120_000 } = {}) {
     broadcast(room);
   }
 
-  function identity(m) {
-    const user = verifyInitData(m.initData, botToken);
-    const raw = user?.first_name ?? m.name;
-    const name = (typeof raw === 'string' ? raw : '').replace(/\s+/g, ' ').trim();
-    return { tgId: user?.id ?? null, name: [...name].slice(0, 20).join('') || 'Mehmon' };
+  async function identity(ws, m) {
+    const user = ws.user ?? verifyInitData(m.initData, botToken);
+    const p = user && (await attempt((s) => s.login(user.id, cleanName(user.first_name) || 'Mehmon')));
+    return {
+      tgId: user?.id ?? null, name: p?.name ?? (cleanName(user?.first_name ?? m.name) || 'Mehmon'),
+      avatar: p?.avatar ?? null, rating: p?.rating ?? null,
+    };
   }
 
   const enter = (ws, room, who) => {
@@ -134,16 +175,45 @@ export function createServer({ botToken = '', awayMs = 120_000 } = {}) {
 
   const handlers = {
     ping: (ws) => send(ws, { t: 'pong' }),
-    create(ws, m) {
-      if (rooms.size >= MAX_ROOMS) return send(ws, { t: 'error', code: 'busy' });
-      handlers.leave(ws);
-      enter(ws, newRoom(), identity(m));
+    async auth(ws, m) {
+      ws.user = verifyInitData(m.initData, botToken);
+      if (!ws.user && devLogin && Number.isSafeInteger(m.dev)) ws.user = { id: m.dev, first_name: m.name };
+      const { user } = ws;
+      const me = user && (await attempt((s) => s.login(user.id, cleanName(user.first_name) || 'Mehmon')));
+      send(ws, { t: 'me', me: publicMe(me) });
     },
-    join(ws, m) {
+    async profile(ws) {
+      const id = ws.user?.id;
+      const data = id && (await attempt(async (s) => ({ me: publicMe(await s.get(id)), recent: await s.recent(id) })));
+      send(ws, data ? { t: 'profile', ...data } : { t: 'profile', me: null });
+    },
+    async edit(ws, m) {
+      const name = cleanName(m.name);
+      if (!ws.user || !name || !BADGES.includes(m.avatar)) return;
+      const me = await attempt((s) => s.edit(ws.user.id, { name, avatar: m.avatar }));
+      send(ws, me ? { t: 'me', me: publicMe(me), saved: true } : { t: 'error', code: 'not_saved' });
+    },
+    async top(ws) {
+      const id = ws.user?.id;
+      const data = await attempt(async (s) => ({ rows: await s.top(), me: id ? publicMe(await s.get(id)) : null }));
+      send(ws, {
+        t: 'top', me: data?.me ?? null,
+        rows: data ? data.rows.map(({ id: pid, ...r }) => ({ ...r, mine: pid === id })) : null,
+      });
+    },
+    async create(ws, m) {
+      if (rooms.size >= MAX_ROOMS) return send(ws, { t: 'error', code: 'busy' });
+      const who = await identity(ws, m);
+      if (ws.readyState !== 1) return;
+      handlers.leave(ws);
+      enter(ws, newRoom(), who);
+    },
+    async join(ws, m) {
+      const who = await identity(ws, m);
+      if (ws.readyState !== 1) return;
       const room = rooms.get(String(m.code).toUpperCase());
       if (!room) return send(ws, { t: 'error', code: 'no_room' });
       if (ws.room === room) return;
-      const who = identity(m);
       const same = who.tgId && room.game.players.find((p) => p.tgId === who.tgId && !p.left);
       if (same) return attach(ws, room, same);
       handlers.leave(ws);
@@ -160,8 +230,10 @@ export function createServer({ botToken = '', awayMs = 120_000 } = {}) {
     },
     shoot(ws, m) {
       if (!ws.room) return;
-      if (ws.room.game.shoot(ws.player, m.x, m.y)) broadcast(ws.room);
-      else send(ws, { t: 'state', code: ws.room.code, ...ws.room.game.view(ws.player) });
+      if (ws.room.game.shoot(ws.player, m.x, m.y)) {
+        broadcast(ws.room);
+        settle(ws.room);
+      } else send(ws, { t: 'state', code: ws.room.code, ...ws.room.game.view(ws.player) });
     },
     rematch(ws) {
       if (ws.room?.game.rematch(ws.player)) broadcast(ws.room);
@@ -185,12 +257,14 @@ export function createServer({ botToken = '', awayMs = 120_000 } = {}) {
       room.game.leave(player);
       if (room.game.players.every((p) => p.left)) rooms.delete(room.code);
       else broadcast(room);
+      settle(room);
     },
   };
 
   wss.on('connection', (ws) => {
     ws.alive = true;
-    ws.room = ws.player = null;
+    ws.room = ws.player = ws.user = null;
+    let chain = Promise.resolve(); // xabarlar kelgan tartibida, bazani kutib bajariladi
     let budget = 30;
     let stamp = Date.now();
     ws.on('pong', () => (ws.alive = true));
@@ -210,7 +284,7 @@ export function createServer({ botToken = '', awayMs = 120_000 } = {}) {
       }
       if (!m || typeof m !== 'object' || !Object.hasOwn(handlers, m.t)) return;
       if (ws.room) ws.room.touched = now;
-      handlers[m.t](ws, m);
+      chain = chain.then(() => ws.readyState === 1 && handlers[m.t](ws, m)).catch((e) => console.log('xato:', e.message));
     });
   });
 
@@ -233,8 +307,17 @@ export function createServer({ botToken = '', awayMs = 120_000 } = {}) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = process.env.PORT || 3000;
-  const { BOT_TOKEN, RENDER_EXTERNAL_URL } = process.env;
-  createServer({ botToken: BOT_TOKEN }).server.listen(port, () => {
+  const { BOT_TOKEN, RENDER_EXTERNAL_URL, DATABASE_URL } = process.env;
+  const dev = process.argv.includes('--dev'); // lokal: baza .data/ ichida, Telegramsiz sinov o'yinchilari
+  const { openPostgres, openLocal } = await import('./store.js');
+  let store = null;
+  try {
+    if (dev) store = await openLocal(fileURLToPath(new URL('../.data', import.meta.url)));
+    else if (DATABASE_URL) store = await openPostgres(DATABASE_URL);
+  } catch (e) {
+    console.log('baza ulanmadi, profilsiz ishlaymiz:', e.code ?? e.name);
+  }
+  createServer({ botToken: BOT_TOKEN, store, devLogin: dev }).server.listen(port, () => {
     console.log(`http://localhost:${port}`);
     if (BOT_TOKEN && RENDER_EXTERNAL_URL) registerWebhook(BOT_TOKEN, RENDER_EXTERNAL_URL);
   });

@@ -36,6 +36,7 @@ h3 { font-size: 19px; font-weight: 800; line-height: 1.15; overflow-wrap: anywhe
   flex-direction: column; align-items: center; justify-content: center; gap: 12px;
   text-align: center;
 }
+body[data-screen=profile] #profile, body[data-screen=top] #top,
 body[data-screen=home] #home, body[data-screen=waiting] #waiting,
 body[data-screen=placing] #placing, body[data-screen=battle] #battle { display: flex; }
 
@@ -114,7 +115,42 @@ input::placeholder { color: #c3ced0; text-transform: none; font-weight: 500; opa
 #music { margin-left: auto; }
 .credit { justify-self: center; font-size: 14px; color: #c3ced0; text-underline-offset: 3px; }
 [aria-pressed=true] .off, [aria-pressed=false] .on { display: none; }
-body[data-screen=home] #leave { visibility: hidden; }
+body[data-screen=home] #leave, body:not([data-screen=home]) #meChip { display: none; }
+
+.page { justify-content: flex-start; padding-inline: 16px; }
+.badge { display: block; flex: none; }
+.chip {
+  display: flex; align-items: center; gap: 8px; min-height: 44px; min-width: 0; max-width: calc(100% - 100px); padding: 0 6px 0 2px;
+  font: inherit; color: var(--ink); background: none; border: 0; cursor: pointer; pointer-events: auto;
+}
+.chip b { font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card { display: grid; justify-items: center; gap: 6px; max-width: 100%; }
+.card h2 { overflow-wrap: anywhere; }
+.card .btn { min-height: 44px; margin-top: 6px; }
+.edit { display: grid; gap: 16px; width: 100%; max-width: 330px; }
+.edit input { width: 100%; color: var(--ink); background: #f4f5f1; border-color: var(--ink); text-transform: none; text-align: center; font-size: 20px; }
+.badges { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; justify-items: center; }
+.badges button { padding: 4px; background: none; border: 2.5px solid transparent; border-radius: 50%; cursor: pointer; touch-action: manipulation; }
+.badges [aria-checked=true] { border-color: var(--red); }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); width: 100%; margin-top: 8px; border-block: 1.5px solid var(--ink); }
+.stats div { display: flex; flex-direction: column-reverse; justify-content: flex-end; padding: 10px 4px; }
+.stats dt { font-size: 16px; line-height: 1.15; color: var(--soft); }
+.stats dd { font: 800 28px/1.1 var(--serif); }
+.page > h3 { align-self: flex-start; margin-top: 8px; }
+.list { list-style: none; width: 100%; padding: 0; text-align: left; }
+.list li { display: flex; align-items: center; gap: 11px; padding: 8px 6px; border-bottom: 1px solid rgb(22 34 44 / .22); }
+.list .mine { background: #f4f5f1; box-shadow: inset 0 0 0 1.5px var(--ink); border-radius: 4px; }
+.who { flex: 1; min-width: 0; line-height: 1.2; }
+.who b, .who span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who b { font-weight: 800; }
+.who span, .small { font-size: 16px; color: var(--soft); }
+.place { min-width: 26px; text-align: center; font: 800 20px/1 var(--serif); }
+.num { font-weight: 800; font-size: 20px; }
+.num.down { color: var(--red); }
+.gain { text-align: center; font-weight: 700; }
+.chip span, .who span, .num, .place, .stats dd, .gain, #cardRank, .small { font-variant-numeric: lining-nums tabular-nums; }
+@media (max-height: 640px) { #resultBox { gap: 5px; } #resultBox .score { font-size: 30px; } #resultBox .btn { min-height: 40px; } }
+#foeName { display: flex; align-items: center; gap: 8px; }
 
 .tray {
   position: fixed; z-index: 3; top: 52px; left: 50%; transform: translateX(-50%);

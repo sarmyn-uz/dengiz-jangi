@@ -8,9 +8,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@500;700;800&family=Alegreya:wght@800;900&display=swap">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
-<script type="module" src="js/app.js?v=3"></script>
+<script type="module" src="js/app.js?v=4"></script>
 </head>
 <body data-screen="home">
 <div id="net" class="net" role="status" hidden></div>
@@ -24,8 +24,35 @@
       <input id="code" maxlength="6" placeholder="Xona kodi" aria-label="Xona kodi" autocomplete="off" autocapitalize="characters" spellcheck="false">
       <button class="btn sea">Kirish</button>
     </form>
+    <button id="openTop" class="btn sea">Reyting</button>
     <a class="credit" href="https://opengameart.org/content/ocean-music-pack" target="_blank" rel="noopener">Musiqa: leohpaz, CC BY 4.0</a>
   </div>
+</main>
+
+<main id="profile" class="screen page">
+  <div id="card" class="card">
+    <div id="cardBadge"></div>
+    <h2 id="cardName"></h2>
+    <p id="cardRank"></p>
+    <button id="editMe" class="btn plain">O‘zgartirish</button>
+  </div>
+  <form id="editForm" class="edit" hidden>
+    <input id="nick" maxlength="20" aria-label="Ismingiz" autocomplete="off" spellcheck="false">
+    <div id="badges" class="badges" role="radiogroup" aria-label="Belgi"></div>
+    <div class="row">
+      <button type="button" id="editCancel" class="btn plain">Bekor qilish</button>
+      <button class="btn">Saqlash</button>
+    </div>
+  </form>
+  <dl id="stats" class="stats"></dl>
+  <h3 id="recentTitle">Oxirgi o‘yinlar</h3>
+  <ul id="recent" class="list"></ul>
+</main>
+
+<main id="top" class="screen page">
+  <h2>Reyting</h2>
+  <p id="topNote"></p>
+  <ol id="topList" class="list"></ol>
 </main>
 
 <main id="waiting" class="screen">
@@ -56,10 +83,12 @@
     <canvas id="myBoard" class="board mini" aria-label="Sizning maydoningiz"></canvas>
     <section id="fleetBox" class="side">
       <h3 id="foeName"></h3>
+      <p id="foeRank" class="small"></p>
       <div id="fleet" class="fleet"></div>
     </section>
     <section id="resultBox" class="side" hidden>
       <p id="score" class="score"></p>
+      <p id="gain" class="gain" hidden></p>
       <button id="rematch" class="btn">Yana o‘ynash</button>
       <button id="exit" class="btn plain">Chiqish</button>
     </section>
@@ -67,7 +96,8 @@
 </main>
 
 <nav class="corner">
-  <button id="leave" class="icon" aria-label="Xonadan chiqish"><svg viewBox="0 0 24 24"><path d="M5.5 5.2 18.7 19M18.6 4.9 5.2 18.8"/></svg></button>
+  <button id="meChip" class="chip" aria-label="Profilim" hidden></button>
+  <button id="leave" class="icon" aria-label="Orqaga"><svg viewBox="0 0 24 24"><path d="M5.5 5.2 18.7 19M18.6 4.9 5.2 18.8"/></svg></button>
   <button id="react" class="icon" aria-label="Reaksiya yuborish" aria-expanded="false" aria-controls="tray" hidden><svg viewBox="0 0 24 24"><path d="M12 3.200c5.200 0 8.900 3.800 8.900 8.800s-3.800 8.900-8.900 8.900-8.900-3.900-8.900-8.900S6.900 3.200 12 3.200Z"/><path d="M8 14.200q4 4.300 8 0M9 9v.9M15 9v.9"/></svg></button>
   <button id="music" class="icon" aria-label="Musiqa" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M9 17.500V5.500l10-2v12"/><ellipse cx="6.500" cy="17.500" rx="2.500" ry="2"/><ellipse cx="16.500" cy="15.500" rx="2.500" ry="2"/><path class="off" d="M3.500 3.500 20.500 20.500"/></svg></button>
   <button id="sound" class="icon" aria-label="Ovoz effektlari" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M4 9.3v5.6l4 .2 5 4.4V4.7L8.2 9Z"/><path class="on" d="M16.5 9q2 3 0 6.200M19 6.500q4 5.500 .2 11.200"/><path class="off" d="m16.500 9.500 5 5.200M21.300 9.300l-4.900 5.500"/></svg></button>
