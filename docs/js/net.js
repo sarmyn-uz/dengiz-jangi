@@ -4,7 +4,8 @@ import { CONFIG } from './config.js';
 export class Net {
   constructor({ onOpen, onMessage, onStatus }) {
     Object.assign(this, { onOpen, onMessage, onStatus });
-    this.url = CONFIG.SERVER_URL || location.origin.replace(/^http/, 'ws');
+    const local = ['localhost', '127.0.0.1'].includes(location.hostname);
+    this.url = (!local && CONFIG.SERVER_URL) || location.origin.replace(/^http/, 'ws');
     this.tries = 0;
     this.heard = 0;
     document.addEventListener('visibilitychange', () => !document.hidden && this.check());
