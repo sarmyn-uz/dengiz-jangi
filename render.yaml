@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: dengiz-jangi
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: BOT_TOKEN
+        sync: false

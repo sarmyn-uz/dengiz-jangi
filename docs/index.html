@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Dengiz jangi</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚓</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@500;700;800&family=Alegreya:wght@800;900&display=swap">
+<link rel="stylesheet" href="style.css">
+<script src="https://telegram.org/js/telegram-web-app.js" defer></script>
+<script type="module" src="js/app.js"></script>
+</head>
+<body data-screen="home">
+<div id="net" class="net" role="status" hidden></div>
+
+<main id="home" class="screen">
+  <canvas id="hero" aria-hidden="true"></canvas>
+  <h1>Dengiz<br>jangi</h1>
+  <div class="stack">
+    <button id="create" class="btn big">Xona ochish</button>
+    <form id="joinForm" class="join">
+      <input id="code" maxlength="6" placeholder="Xona kodi" aria-label="Xona kodi" autocomplete="off" autocapitalize="characters" spellcheck="false">
+      <button class="btn sea">Kirish</button>
+    </form>
+  </div>
+</main>
+
+<main id="waiting" class="screen">
+  <h2>Do‘stingizni chaqiring</h2>
+  <p>U havolani ochishi bilan o‘yin boshlanadi.</p>
+  <output id="roomCode" class="code" aria-label="Xona kodi"></output>
+  <canvas id="radar" aria-hidden="true"></canvas>
+  <div class="stack">
+    <button id="share" class="btn big">Havolani yuborish</button>
+    <button id="copy" class="btn plain">Nusxa olish</button>
+  </div>
+</main>
+
+<main id="placing" class="screen">
+  <h2 id="placeTitle">Kemalarni joylang</h2>
+  <p id="placeHint"></p>
+  <canvas id="placeBoard" class="board" aria-label="Sizning maydoningiz"></canvas>
+  <div class="row" id="placeButtons">
+    <button id="shuffle" class="btn plain">Aralashtirish</button>
+    <button id="ready" class="btn">Tayyor</button>
+  </div>
+</main>
+
+<main id="battle" class="screen">
+  <p id="status" class="status" role="status"></p>
+  <canvas id="foeBoard" class="board" tabindex="0" aria-label="Raqib maydoni. Strelkalar bilan nishonga oling, Enter bilan oting."></canvas>
+  <div class="bottom">
+    <canvas id="myBoard" class="board mini" aria-label="Sizning maydoningiz"></canvas>
+    <section id="fleetBox" class="side">
+      <h3 id="foeName"></h3>
+      <div id="fleet" class="fleet"></div>
+    </section>
+    <section id="resultBox" class="side" hidden>
+      <p id="score" class="score"></p>
+      <button id="rematch" class="btn">Yana o‘ynash</button>
+      <button id="exit" class="btn plain">Chiqish</button>
+    </section>
+  </div>
+</main>
+
+<nav class="corner">
+  <button id="leave" class="icon" aria-label="Xonadan chiqish"><svg viewBox="0 0 24 24"><path d="M5.5 5.2 18.7 19M18.6 4.9 5.2 18.8"/></svg></button>
+  <button id="sound" class="icon" aria-label="Ovoz" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M4 9.3v5.6l4 .2 5 4.4V4.7L8.2 9Z"/><path class="on" d="M16.5 9q2 3 0 6.200M19 6.500q4 5.500 .2 11.200"/><path class="off" d="m16.500 9.500 5 5.200M21.300 9.300l-4.900 5.500"/></svg></button>
+</nav>
+
+<dialog id="confirm">
+  <p>Chiqsangiz, g‘alaba raqibga yoziladi.</p>
+  <form method="dialog" class="row">
+    <button class="btn plain" value="no">Qolish</button>
+    <button class="btn red" value="yes">Chiqish</button>
+  </form>
+</dialog>
+<div id="toast" class="toast" role="alert" hidden></div>
+</body>
+</html>
