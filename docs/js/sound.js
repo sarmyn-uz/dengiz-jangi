@@ -1,4 +1,6 @@
 // Ovoz fayllarisiz, WebAudio bilan yasalgan effektlar.
+import * as music from './music.js';
+
 let ctx;
 export let enabled = localStorage.getItem('dj-sound') !== 'off';
 
@@ -8,10 +10,23 @@ export function toggle() {
   return enabled;
 }
 
-addEventListener('pointerdown', () => {
-  ctx ??= new (window.AudioContext || window.webkitAudioContext)();
-  if (ctx.state === 'suspended') ctx.resume();
-});
+// Brauzer ovozga faqat bosishdan keyin ruxsat beradi; sensorli ekranda bu barmoq ko'tarilganda sodir bo'ladi.
+function wake() {
+  if (!ctx) {
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    music.attach(ctx);
+  }
+  if (ctx.state !== 'running') ctx.resume();
+}
+for (const type of ['pointerup', 'click', 'keydown']) addEventListener(type, wake);
+
+// Ilova fonga o'tsa hamma ovoz to'xtaydi.
+export function background(hidden) {
+  if (!ctx) return;
+  if (hidden) ctx.suspend();
+  else ctx.resume();
+}
+document.addEventListener('visibilitychange', () => background(document.hidden));
 
 function noise(dur, from, to, vol, at = 0) {
   const t = ctx.currentTime + at;

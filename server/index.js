@@ -5,13 +5,14 @@ import { fileURLToPath } from 'node:url';
 import { randomBytes, randomInt } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { Game } from './game.js';
+import { REACTIONS, REACT_COOLDOWN } from '../docs/js/rules.js';
 import { verifyInitData } from './telegram.js';
 import { WEBHOOK_PATH, registerWebhook, replyTo, validSecret } from './bot.js';
 
 const WEB = fileURLToPath(new URL('../docs', import.meta.url));
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg',
+  '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.mp3': 'audio/mpeg',
 };
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // adashtiradigan 0/O, 1/I/L yo'q
 const MAX_ROOMS = 2000;
@@ -164,6 +165,15 @@ export function createServer({ botToken = '', awayMs = 120_000 } = {}) {
     },
     rematch(ws) {
       if (ws.room?.game.rematch(ws.player)) broadcast(ws.room);
+    },
+    react(ws, m) {
+      const { room, player } = ws;
+      if (!room || !Number.isInteger(m.i) || !REACTIONS[m.i]) return;
+      const now = Date.now();
+      // Tarmoq kechikishi oraliqni biroz qisqartirishi mumkin, shuning uchun 20% yon beramiz.
+      if (now - (player.reactedAt ?? 0) < REACT_COOLDOWN * 0.8) return;
+      player.reactedAt = now;
+      send(room.game.other(player)?.ws, { t: 'react', i: m.i });
     },
     leave(ws) {
       const { room, player } = ws;

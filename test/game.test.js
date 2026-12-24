@@ -86,7 +86,7 @@ test('initData imzosi', () => {
 });
 
 test('WebSocket orqali to‘liq o‘yin, qayta ulanish, uzilish', async (t) => {
-  const { server, wss, rooms } = createServer({ awayMs: 150 });
+  const { server, wss, rooms } = createServer({ awayMs: 1000 });
   await new Promise((r) => server.listen(0, r));
   t.after(() => { wss.clients.forEach((c) => c.terminate()); server.close(); });
   const client = async () => {
@@ -122,6 +122,14 @@ test('WebSocket orqali to‘liq o‘yin, qayta ulanish, uzilish', async (t) => {
   b.send({ t: 'place', ships: fleet() });
   await b.until((m) => m.phase === 'battle');
 
+  a.send({ t: 'react', i: 1 });
+  a.send({ t: 'react', i: 2 }); // juda tez
+  for (const i of [99, -1, '0', null]) b.send({ t: 'react', i });
+  b.send({ t: 'react', i: 5 });
+  assert.equal((await a.until((m) => m.t === 'react')).i, 5);
+  assert.deepEqual(b.msgs.filter((m) => m.t === 'react'), [{ t: 'react', i: 1 }]);
+  assert.equal(a.msgs.filter((m) => m.t === 'react').length, 1);
+
   b.ws.close();
   await a.until((m) => m.phase === 'battle' && !m.foe.online);
   b = await client();
@@ -130,7 +138,7 @@ test('WebSocket orqali to‘liq o‘yin, qayta ulanish, uzilish', async (t) => {
   assert.equal(back.me.ships.length, 10);
   assert.deepEqual(back.foe.ships, []);
 
-  await new Promise((r) => setTimeout(r, 250));
+  await new Promise((r) => setTimeout(r, 1200));
   assert.equal(rooms.get(code).game.phase, 'battle', 'qaytgan o‘yinchi mag‘lub bo‘lmaydi');
   b.ws.close();
   const end = await a.until((m) => m.phase === 'finished');

@@ -111,9 +111,32 @@ input::placeholder { color: #c3ced0; text-transform: none; font-weight: 500; opa
 .corner { position: fixed; inset: 6px 8px auto; display: flex; justify-content: space-between; pointer-events: none; z-index: 2; }
 .icon { width: 44px; height: 44px; padding: 9px; background: none; border: 0; cursor: pointer; pointer-events: auto; }
 .icon svg { width: 100%; fill: none; stroke: var(--ink); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
-#sound { margin-left: auto; }
+#music { margin-left: auto; }
+.credit { justify-self: center; font-size: 14px; color: #c3ced0; text-underline-offset: 3px; }
 [aria-pressed=true] .off, [aria-pressed=false] .on { display: none; }
 body[data-screen=home] #leave { visibility: hidden; }
+
+.tray {
+  position: fixed; z-index: 3; top: 52px; left: 50%; transform: translateX(-50%);
+  display: flex; padding: 4px 6px; background: #f4f5f1; border: 1.5px solid var(--ink); border-radius: 5px;
+}
+.tray button {
+  width: 48px; height: 48px; padding: 0; background: none; border: 0; cursor: pointer;
+  display: grid; place-items: center; touch-action: manipulation; transition: transform .1s;
+}
+.tray button:active { transform: scale(.82); }
+#react:disabled { opacity: .35; }
+.bubble {
+  position: fixed; z-index: 4; pointer-events: none; translate: -50% -50%;
+  display: grid; place-items: center; width: 116px; height: 116px;
+  background: #f4f5f1; border: 1.5px solid var(--ink); border-radius: 50%;
+  animation: bubble 2s both;
+}
+.bubble.mine { width: 72px; height: 72px; }
+@keyframes bubble {
+  0% { opacity: 0; transform: translateY(18px) scale(.5); } 10% { opacity: 1; transform: scale(1.08); }
+  16%, 80% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-22px); }
+}
 
 .net {
   position: fixed; z-index: 5; inset: 0 0 auto; padding: 8px 14px; text-align: center;
@@ -130,4 +153,5 @@ dialog {
 }
 dialog p { margin-bottom: 18px; font-weight: 700; font-size: 20px; }
 dialog::backdrop { background: rgb(12 22 30 / .6); }
-@media (prefers-reduced-motion: reduce) { .shake { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .shake { animation: none; } .bubble { animation-name: fade; } }
+@keyframes fade { 0%, 100% { opacity: 0; } 12%, 85% { opacity: 1; } }

@@ -35,3 +35,9 @@ Render'da `BOT_TOKEN` o'zgaruvchisi kerak: server ishga tushganda botning `/star
 
 - 15 daqiqa so'rov bo'lmasa server uxlaydi, uyg'onishi bir daqiqacha. Sahifa buni ko'rsatadi va o'zi ulanadi.
 - Server uxlasa yoki yangilansa, ochiq xonalar yo'qoladi.
+
+## Musiqa
+
+`docs/audio/` dagi treklar: leohpaz, [Ocean music pack](https://opengameart.org/content/ocean-music-pack),
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). O'zgartirildi: ovoz balandligi tenglashtirilgan,
+takrorlash uchun chetlari ulangan va MP3 ga siqilgan. Muallif yozuvini olib tashlamang.

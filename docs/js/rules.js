@@ -1,5 +1,9 @@
 // Client ham, server ham ishlatadigan umumiy qoidalar.
 export const SIZE = 10;
+// Reaksiyalar: tarmoqda faqat tartib raqami yuriladi, ixtiyoriy matn yuborib bo'lmaydi.
+export const REACTIONS = ['salute', 'laugh', 'shock', 'angry', 'cry', 'smug'];
+export const REACT_COOLDOWN = 1000; // ms
+
 export const FLEET = [4, 3, 3, 2, 2, 2, 1, 1, 1, 1];
 
 // Kema: { x, y, len, h } — h=true gorizontal, (x, y) chap/yuqori katak.

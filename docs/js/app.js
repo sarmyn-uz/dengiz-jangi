@@ -1,10 +1,12 @@
 import { CONFIG } from './config.js';
-import { FLEET, randomFleet } from './rules.js';
+import { FLEET, REACTIONS, REACT_COOLDOWN, randomFleet } from './rules.js';
 import { ship as drawShip } from './sketch.js';
 import { Board, scene } from './board.js';
 import { hero, compass } from './scenes.js';
+import { face } from './faces.js';
 import { Net } from './net.js';
 import * as sound from './sound.js';
+import * as music from './music.js';
 
 const $ = (id) => document.getElementById(id);
 const tg = window.Telegram?.WebApp;
@@ -17,6 +19,10 @@ if (inTelegram) {
   const can = (v) => tg.isVersionAtLeast(v);
   if (can('6.1')) { tg.setHeaderColor('#e8ebe6'); tg.setBackgroundColor('#e8ebe6'); }
   if (can('7.7')) tg.disableVerticalSwipes(); // kemani surganda ilova yopilib ketmasin
+}
+if (inTelegram && tg.isVersionAtLeast('8.0')) {
+  tg.onEvent('deactivated', () => sound.background(true));
+  tg.onEvent('activated', () => sound.background(false));
 }
 const buzz = (kind) => {
   if (!inTelegram || !tg.isVersionAtLeast('6.1')) return;
@@ -57,6 +63,7 @@ let screen = 'home';
 function show(name) {
   if (screen !== name) scrollTo(0, 0);
   screen = document.body.dataset.screen = name;
+  music.play(name === 'battle' ? 'battle' : 'sea');
   if (!inTelegram || !tg.isVersionAtLeast('6.2')) return;
   if (name === 'home') { tg.BackButton.hide(); tg.disableClosingConfirmation(); }
   else {
@@ -78,6 +85,7 @@ function goHome() {
   epoch++;
   saveSession(null);
   state = pending = null;
+  setReact(false);
   $('confirm').close();
   show('home');
 }
@@ -100,6 +108,8 @@ const net = new Net({
       if (session?.code !== m.code) return;
       const mine = epoch;
       queue = queue.then(() => mine === epoch && render(m)).catch(console.error);
+    } else if (m.t === 'react') {
+      if (state?.foe && REACTIONS[m.i]) bubble(m.i, false);
     } else if (m.t === 'error') onError(m.code);
   },
 });
@@ -132,6 +142,7 @@ async function render(s) {
   const mine = epoch;
   const fresh = s.last && prev?.last?.no !== s.last.no && prev?.phase === 'battle';
   state = s;
+  setReact(s.foe && !s.foe.left);
 
   if (s.phase === 'waiting') {
     $('roomCode').textContent = s.code;
@@ -200,6 +211,7 @@ function renderBattle(s, prev) {
   renderFleet(s.foe.ships.filter((x) => x.sunk));
 
   if (over) {
+    music.play('sea');
     $('score').textContent = `${s.me.wins} : ${s.foe.wins}`;
     const btn = $('rematch');
     btn.hidden = s.foe.left;
@@ -284,6 +296,49 @@ foeBoard.onFire = ({ x, y }) => {
 };
 $('rematch').onclick = () => net.send({ t: 'rematch' });
 
+// ---------- reaksiyalar ----------
+const MOODS = { salute: 'Qoyil', laugh: 'Kulgi', shock: 'Hayrat', angry: 'Jahl', cry: 'Afsus', smug: 'Xotirjam' };
+function setReact(on) {
+  $('react').hidden = !on;
+  if (!on) openTray(false);
+}
+function openTray(on) {
+  $('tray').hidden = !on;
+  $('react').setAttribute('aria-expanded', on);
+}
+// Raqibniki uning maydoni ustida, o'zimizniki kichikroq bo'lib o'z maydonimizda chiqadi.
+function bubble(i, mine) {
+  const place = $(screen === 'placing' ? 'placeBoard' : mine ? 'myBoard' : 'foeBoard').getBoundingClientRect();
+  const el = document.createElement('div');
+  document.querySelector(`.bubble${mine ? '.mine' : ':not(.mine)'}`)?.remove();
+  el.className = mine ? 'bubble mine' : 'bubble';
+  el.append(face(REACTIONS[i], mine ? 58 : 96));
+  el.setAttribute('role', 'img');
+  el.setAttribute('aria-label', MOODS[REACTIONS[i]]);
+  el.style.left = `${place.left + place.width / 2}px`;
+  el.style.top = `${place.top + place.height * (mine ? (screen === 'placing' ? 0.85 : 0.5) : 0.2)}px`;
+  document.body.append(el);
+  setTimeout(() => el.remove(), 2000);
+  if (!mine) { sound.play('pick'); buzz('light'); }
+}
+$('tray').append(...REACTIONS.map((mood, i) => {
+  const b = document.createElement('button');
+  b.append(face(mood, 46));
+  b.setAttribute('aria-label', MOODS[mood]);
+  b.onclick = () => {
+    openTray(false);
+    if (!net.send({ t: 'react', i })) return toast('Aloqa yo‘q, biroz kuting.');
+    bubble(i, true);
+    $('react').disabled = true;
+    setTimeout(() => ($('react').disabled = false), REACT_COOLDOWN);
+  };
+  return b;
+}));
+$('react').onclick = () => openTray($('tray').hidden);
+addEventListener('pointerdown', (e) => {
+  if (!e.target.closest('#tray, #react')) openTray(false);
+});
+
 function leave() {
   net.send({ t: 'leave' });
   goHome();
@@ -302,3 +357,6 @@ if (inTelegram && tg.isVersionAtLeast('6.1')) tg.BackButton.onClick(() => screen
 const soundUi = () => $('sound').setAttribute('aria-pressed', sound.enabled);
 $('sound').onclick = () => { sound.toggle(); soundUi(); };
 soundUi();
+const musicUi = () => $('music').setAttribute('aria-pressed', music.enabled);
+$('music').onclick = () => { music.toggle(); musicUi(); };
+musicUi();
