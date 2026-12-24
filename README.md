@@ -47,6 +47,7 @@ Jangdan oldin 15 tangaga to'plam yig'iladi (`docs/js/rules.js`, `WEAPONS`):
 - Torpeda (3): tanlangan chetdan suzadi, birinchi kema yoki minada portlaydi, o'tgan kataklari bo'sh deb ochiladi.
 - Aviazarba (4): 2×2 joy.
 - Qiruvchi (7): 4×2 yoki 2×4 joy, yo'nalishi buriladi.
+- Zenit (3, bitta): o'yinchi belgilagan 10×4 joy (to'rt qator). Zarbasi shu joyga tekkan birinchi samolyotni bombasidan oldin urib tushiradi va sarflanadi.
 - Mina (1): faqat o'z maydonida, torpedani to'xtatadi. Oddiy o'q ham uni yo'q qiladi.
 
 Torpeda va bombalar tegsa yana otiladi, tegmasa navbat o'tadi. Raqib to'plami va minalari unga ko'rsatilmaydi.

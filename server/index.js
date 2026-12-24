@@ -6,7 +6,7 @@ import { randomBytes, randomInt } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { Game } from './game.js';
 import { CAPTAIN, KITS, aim, pickWeapon } from './captain.js';
-import { BADGES, REACTIONS, REACT_COOLDOWN, layMines, randomFleet } from '../docs/js/rules.js';
+import { BADGES, REACTIONS, REACT_COOLDOWN, layFlak, layMines, randomFleet } from '../docs/js/rules.js';
 import { verifyInitData } from './telegram.js';
 import { WEBHOOK_PATH, registerWebhook, replyTo, validSecret } from './bot.js';
 
@@ -104,7 +104,7 @@ export function createServer({ botToken = '', awayMs = 120_000, store = null, de
   function captainPlace({ game, bot }) {
     const ships = randomFleet();
     const kit = KITS[randomInt(KITS.length)];
-    game.place(bot, ships, kit, layMines(kit.mine, ships));
+    game.place(bot, ships, kit, layMines(kit.mine, ships), layFlak(kit.flak));
   }
 
   function captainReact(room, moods, chance) {
@@ -294,7 +294,7 @@ export function createServer({ botToken = '', awayMs = 120_000, store = null, de
       attach(ws, room, p);
     },
     place(ws, m) {
-      if (ws.room && ws.room.game.place(ws.player, m.ships, m.kit, m.mines)) broadcast(ws.room);
+      if (ws.room && ws.room.game.place(ws.player, m.ships, m.kit, m.mines, m.flak)) broadcast(ws.room);
     },
     shoot(ws, m) {
       if (ws.room) moved(ws, ws.room.game.shoot(ws.player, m.x, m.y));

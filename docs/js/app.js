@@ -1,8 +1,8 @@
 import { CONFIG } from './config.js';
-import { BADGES, BUDGET, DEFAULT_KIT, FLEET, REACTIONS, REACT_COOLDOWN, WEAPONS, kitCost, layMines, randomFleet, rankOf, validKit } from './rules.js';
+import { BADGES, BUDGET, DEFAULT_KIT, FLEET, REACTIONS, REACT_COOLDOWN, WEAPONS, kitCost, layFlak, layMines, randomFleet, rankOf, validKit } from './rules.js';
 import { ship as drawShip } from './sketch.js';
 import { Board, scene } from './board.js';
-import { hero, compass } from './scenes.js';
+import { hero, compass, modeArt } from './scenes.js';
 import { face } from './faces.js';
 import { badge } from './badges.js';
 import { icon } from './weapons.js';
@@ -19,7 +19,7 @@ if (inTelegram) {
   tg.ready();
   tg.expand();
   const can = (v) => tg.isVersionAtLeast(v);
-  if (can('6.1')) { tg.setHeaderColor('#e8ebe6'); tg.setBackgroundColor('#e8ebe6'); }
+  if (can('6.1')) tg.setBackgroundColor('#e8ebe6');
   if (can('7.7')) tg.disableVerticalSwipes(); // kemani surganda ilova yopilib ketmasin
 }
 if (inTelegram && tg.isVersionAtLeast('8.0')) {
@@ -65,10 +65,14 @@ const placeBoard = new Board($('placeBoard'), { base: '#64909a', deep: '30,66,80
 scene($('hero'), hero);
 scene($('radar'), compass);
 
+// Telegram sarlavhasi: bosh sahifada shom osmoni, qolganlarida qog'oz rangida
+const paintHeader = () => inTelegram && tg.isVersionAtLeast('6.1') && tg.setHeaderColor(screen === 'home' ? '#1b2d3a' : '#e8ebe6');
 let screen = 'home';
+paintHeader();
 function show(name) {
   if (screen !== name) scrollTo(0, 0);
   screen = document.body.dataset.screen = name;
+  paintHeader();
   music.play(name === 'battle' ? 'battle' : 'sea');
   if (!inTelegram || !tg.isVersionAtLeast('6.2')) return;
   if (name === 'home') { tg.BackButton.hide(); tg.disableClosingConfirmation(); }
@@ -180,12 +184,12 @@ async function render(s) {
     sound.play(s.last.weapon ?? 'fire');
     // Raqibning qolgan kemalari portlashdan keyin ochiladi.
     const ships = atFoe ? s.foe.ships.filter((x) => x.sunk) : s.me.ships;
-    const extra = atFoe ? { scans: s.foe.scans } : { mines: s.me.mines };
+    const extra = atFoe ? { scans: s.foe.scans } : { mines: s.me.mines, flak: s.me.flak };
     await board.strike(s.last, { shots: (atFoe ? s.foe : s.me).shots, ships, ...extra }, () => {
       sound.play(s.last.result);
       buzz(s.last.result === 'miss' ? 'light' : 'heavy');
       $('status').textContent = {
-        miss: 'Suvga tushdi', hit: 'Nishonga tegdi', sunk: 'Kema cho‘kdi', scan: `Radar: ${s.last.count} ta kema katagi`,
+        miss: 'Suvga tushdi', hit: 'Nishonga tegdi', sunk: 'Kema cho‘kdi', scan: `Radar: ${s.last.count} ta kema katagi`, flak: 'Zenit samolyotni urdi',
         mine: s.last.weapon === 'torpedo' ? 'Mina torpedani to‘xtatdi' : 'Mina portladi',
       }[s.last.result];
     });
@@ -198,7 +202,7 @@ function renderPlacing(s, prev) {
   const arsenal = s.mode === 'arsenal';
   if (!['placing', 'kit'].includes(screen) || prev?.phase !== 'placing') {
     const ships = s.me.ships ?? randomFleet();
-    placeBoard.set({ ships, drag: null, mines: s.me.ships ? s.me.mines : [] });
+    placeBoard.set({ ships, drag: null, mines: s.me.ships ? s.me.mines : [], flak: s.me.ships ? s.me.flak : null });
     if (arsenal && !s.me.ready) renderKit();
     show(arsenal && !s.me.ready ? 'kit' : 'placing');
     if (prev?.phase === 'waiting') { sound.play('pick'); buzz('medium'); }
@@ -210,6 +214,7 @@ function renderPlacing(s, prev) {
   $('placeTitle').textContent = ready ? 'Tayyorsiz!' : 'Kemalarni joylang';
   $('placeHint').textContent = !s.foe.online ? `${s.foe.name} aloqada emas, kutyapmiz…`
     : ready ? `${s.foe.name} kemalarini joylayapti…`
+    : arsenal && placeBoard.flak ? 'Zenit yo‘lagini ham suring.'
     : arsenal && placeBoard.mines.length ? 'Kema va minalarni suring, kemani burish uchun bosing.'
     : s.foe.bot ? 'Suring yoki burish uchun ustiga bosing. Mashq o‘yini reytingga ta’sir qilmaydi.'
     : s.foe.ready ? `${s.foe.name} tayyor, sizni kutyapti.`
@@ -219,8 +224,8 @@ function renderPlacing(s, prev) {
 function renderBattle(s, prev) {
   const myTurn = s.turn === 'me';
   const over = s.phase === 'finished';
-  foeBoard.set({ ships: s.foe.ships, shots: s.foe.shots, mode: myTurn ? 'aim' : 'view', scans: over ? [] : s.foe.scans ?? [], mines: s.foe.mines ?? [] });
-  myBoard.set({ ships: s.me.ships, shots: s.me.shots, mines: s.me.mines ?? [] });
+  foeBoard.set({ ships: s.foe.ships, shots: s.foe.shots, mode: myTurn ? 'aim' : 'view', scans: over ? [] : s.foe.scans ?? [], mines: s.foe.mines ?? [], flak: s.foe.flak });
+  myBoard.set({ ships: s.me.ships, shots: s.me.shots, mines: s.me.mines ?? [], flak: s.me.flak });
   renderWeapons(s);
   $('foeBoard').classList.toggle('idle', !myTurn && !over);
 
@@ -328,13 +333,15 @@ $('shuffle').onclick = () => {
 
 // ---------- arsenal ----------
 const WEAPON_INFO = {
-  radar: { name: 'Radar', text: '3×3 joydagi kemalarni ko‘rsatadi.', hint: '3×3 joyni tanlang' },
+  radar: { name: 'Radar', text: '3×3 joyda kemani topadi.', hint: '3×3 joyni tanlang' },
   torpedo: { name: 'Torpeda', text: 'Chetdan suzib, yo‘lidagi birinchi kemaga tegadi.', hint: 'Chetdan yo‘l tanlang' },
   air: { name: 'Aviazarba', text: '2×2 joyni bombalaydi.', hint: '2×2 joyni tanlang' },
-  jet: { name: 'Qiruvchi', text: '4×2 joyga zarba beradi. Yo‘nalishi buriladi.' },
+  jet: { name: 'Qiruvchi', text: '4×2 joyga zarba, buriladi.' },
   mine: { name: 'Mina', text: 'Torpedani to‘xtatadi.' },
+  flak: { name: 'Zenit', text: '10×4 joyni qo‘riqlaydi.' },
 };
 let kit = JSON.parse(localStorage.getItem('dj-kit') || 'null');
+if (kit) kit = { ...Object.fromEntries(Object.keys(WEAPONS).map((w) => [w, 0])), ...kit }; // yangi qurol qo'shilsa eski to'plam saqlanadi
 if (!validKit(kit)) kit = { ...DEFAULT_KIT };
 
 function stepper(w) {
@@ -360,7 +367,7 @@ function renderKit() {
   $('kitList').replaceChildren(...Object.keys(WEAPONS).map(stepper));
 }
 $('kitDone').onclick = () => {
-  placeBoard.set({ mines: layMines(kit.mine, placeBoard.ships, placeBoard.mines) });
+  placeBoard.set({ mines: layMines(kit.mine, placeBoard.ships, placeBoard.mines), flak: kit.flak ? placeBoard.flak ?? layFlak(1) : null });
   show('placing');
   renderPlacing(state, state);
 };
@@ -399,7 +406,7 @@ function renderWeapons(s, busy = false) {
 $('ready').onclick = () => {
   if (!net.send({
     t: 'place', ships: placeBoard.ships.map(({ x, y, len, h }) => ({ x, y, len, h })),
-    ...(state.mode === 'arsenal' && { kit, mines: placeBoard.mines }),
+    ...(state.mode === 'arsenal' && { kit, mines: placeBoard.mines, flak: placeBoard.flak }),
   })) toast('Aloqa yo‘q, biroz kuting.');
 };
 foeBoard.onFire = (target) => {
@@ -480,6 +487,14 @@ function setMode(m) {
   for (const b of document.querySelectorAll('.modes button')) b.setAttribute('aria-checked', b.dataset.mode === m);
 }
 modeSwitch('homeMode');
+const MODE_TEXT = { classic: 'Faqat to‘plar', arsenal: 'Maxsus qurollar' };
+for (const b of $('homeMode').children) b.replaceChildren(modeArt(b.dataset.mode), make('b', '', MODE_NAMES[b.dataset.mode]), make('span', '', MODE_TEXT[b.dataset.mode]));
+$('practice').prepend(face('smug', 40));
+$('openCode').onclick = () => {
+  $('joinForm').hidden = false;
+  $('foot').hidden = true;
+  $('code').focus();
+};
 modeSwitch('cardMode', () => net.send({ t: 'profile', mode }));
 modeSwitch('topMode', () => net.send({ t: 'top', mode }));
 setMode(mode);

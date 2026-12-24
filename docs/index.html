@@ -8,28 +8,35 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@500;700;800&family=Alegreya:wght@800;900&display=swap">
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
-<script type="module" src="js/app.js?v=7"></script>
+<script type="module" src="js/app.js?v=8"></script>
 </head>
 <body data-screen="home">
 <div id="net" class="net" role="status" hidden></div>
 
 <main id="home" class="screen">
-  <canvas id="hero" aria-hidden="true"></canvas>
-  <h1>Dengiz<br>jangi</h1>
-  <div class="stack">
-    <div id="homeMode" class="modes" role="radiogroup" aria-label="O‘yin turi"></div>
-    <button id="create" class="btn big">Xona ochish</button>
-    <form id="joinForm" class="join">
-      <input id="code" maxlength="6" placeholder="Xona kodi" aria-label="Xona kodi" autocomplete="off" autocapitalize="characters" spellcheck="false">
-      <button class="btn sea">Kirish</button>
-    </form>
-    <div class="join">
-      <button id="practice" class="btn sea">Kompyuter bilan</button>
-      <button id="openTop" class="btn sea">Reyting</button>
+  <div class="view">
+    <canvas id="hero" aria-hidden="true"></canvas>
+    <h1>Dengiz <br>jangi</h1>
+  </div>
+  <div class="desk">
+    <div class="stack">
+      <div id="homeMode" class="modes pics" role="radiogroup" aria-label="O‘yin turi"></div>
+      <button id="create" class="btn red big">Do‘st bilan o‘ynash</button>
+      <div class="join">
+        <button id="practice" class="btn plain">Kapitan bilan</button>
+        <button id="openTop" class="btn plain"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.200 17.200 4c.2 5.500-1.300 9.600-5 10.100C8.600 13.800 6.900 9.800 7 4.200ZM7 6H3.800c0 3.300 1.300 4.900 3.900 5M17.100 6h3.200c0 3.200-1.400 4.900-4 5M12.100 14.200v4.200M8.200 20.200l1.100-1.800h5.600l1.200 1.900Z"/></svg>Reyting</button>
+      </div>
+      <form id="joinForm" class="join" hidden>
+        <input id="code" maxlength="6" placeholder="Xona kodi" aria-label="Xona kodi" autocomplete="off" autocapitalize="characters" spellcheck="false">
+        <button class="btn">Kirish</button>
+      </form>
+      <div id="foot" class="foot">
+        <button id="openCode" class="link" aria-controls="joinForm">Kod bilan kirish</button>
+        <a class="credit" href="https://opengameart.org/content/ocean-music-pack" target="_blank" rel="noopener">Musiqa: leohpaz, CC BY 4.0</a>
+      </div>
     </div>
-    <a class="credit" href="https://opengameart.org/content/ocean-music-pack" target="_blank" rel="noopener">Musiqa: leohpaz, CC BY 4.0</a>
   </div>
 </main>
 

@@ -59,8 +59,8 @@ export function aim(foe, random = Math.random) {
 }
 
 export const KITS = [
-  { radar: 1, torpedo: 1, air: 0, jet: 1, mine: 3 }, { radar: 2, torpedo: 0, air: 1, jet: 1, mine: 0 },
-  { radar: 0, torpedo: 2, air: 2, jet: 0, mine: 1 }, { radar: 0, torpedo: 0, air: 0, jet: 2, mine: 1 },
+  { radar: 1, torpedo: 1, air: 0, jet: 1, mine: 0, flak: 1 }, { radar: 2, torpedo: 0, air: 1, jet: 1, mine: 0, flak: 0 },
+  { radar: 0, torpedo: 2, air: 1, jet: 0, mine: 2, flak: 1 }, { radar: 0, torpedo: 0, air: 0, jet: 2, mine: 1, flak: 0 },
 ];
 
 // Arsenal rejimida: qurol ishlatish ({ w, ... }) yoki null, ya'ni oddiy otish.

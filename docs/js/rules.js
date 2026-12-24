@@ -69,8 +69,9 @@ export const WEAPONS = {
   air: { cost: 4, max: 2 },
   jet: { cost: 7, max: 2 },
   mine: { cost: 1, max: 4 },
+  flak: { cost: 3, max: 1 },
 };
-export const DEFAULT_KIT = { radar: 1, torpedo: 1, air: 0, jet: 1, mine: 3 };
+export const DEFAULT_KIT = { radar: 1, torpedo: 1, air: 0, jet: 1, mine: 0, flak: 1 };
 export const kitCost = (kit) => Object.keys(WEAPONS).reduce((sum, w) => sum + WEAPONS[w].cost * kit[w], 0);
 export const validKit = (kit) => !!kit && typeof kit === 'object'
   && Object.entries(WEAPONS).every(([w, { max }]) => Number.isInteger(kit[w]) && kit[w] >= 0 && kit[w] <= max)
@@ -100,6 +101,12 @@ export function layMines(count, ships, keep = []) {
   }
   return mines;
 }
+
+// Zenit butun eni bo'ylab FLAK qatorni qo'riqlaydi: y — yuqori qator. Kema va minalar bilan ustma-ust tushishi mumkin.
+export const FLAK = 4;
+export const flakCells = ({ y }) => block(0, y, SIZE, FLAK);
+export const validFlak = (flak, count) => (count ? !!flak && Number.isInteger(flak.y) && flak.y >= 0 && flak.y <= SIZE - FLAK : !flak);
+export const layFlak = (count) => (count ? { y: Math.floor(Math.random() * (SIZE - FLAK + 1)) } : null);
 
 export const SIDES = ['l', 'r', 't', 'b'];
 // Torpeda yo'li: chetdan (chap, o'ng, tepa, past) qarama-qarshi chetgacha kataklar.

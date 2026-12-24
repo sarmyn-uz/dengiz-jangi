@@ -1,3 +1,4 @@
+import { drawWeapon } from './weapons.js';
 import { FOAM, INK, fill, jit, line, puff, rnd, sheet, stroke, trace, wash } from './sketch.js';
 
 // ---------- linkor, yon tomondan. 1 birlik = kema uzunligining 1/10 qismi, y=0 suv chizig'i ----------
@@ -84,16 +85,17 @@ function paintWarship(c, px) {
   part([[-5.08, -1.52], [-5.35, -1.47], [-5.72, -1.56], [-5.68, -1.24], [-5.33, -1.16], [-5.02, -1.22]], '#a8322a', 0.3);
 }
 
+function paintedShip(px) {
+  const el = sheet(12.4 * px, 5.4 * px), c = el.getContext('2d');
+  c.scale(px, px);
+  c.translate(6.2, 4.5);
+  paintWarship(c, px);
+  return el;
+}
 let hull = null;
 function warship(u, d) {
   const px = Math.round(u * d);
-  if (hull?.px !== px) {
-    const el = sheet(12.4 * px, 5.4 * px), c = el.getContext('2d');
-    c.scale(px, px);
-    c.translate(6.2, 4.5);
-    paintWarship(c, px);
-    hull = { px, el };
-  }
+  if (hull?.px !== px) hull = { px, el: paintedShip(px) };
   return hull.el;
 }
 
@@ -104,24 +106,26 @@ function paintSky(w, h, hy, d) {
   const el = sheet(w * d, h * d), c = el.getContext('2d');
   c.scale(d, d);
   const g = c.createLinearGradient(0, 0, 0, hy);
-  g.addColorStop(0, '#e6e9e4'); g.addColorStop(0.45, '#cdd6d5'); g.addColorStop(0.85, '#d9cdb2'); g.addColorStop(1, '#b9b8a8');
+  g.addColorStop(0, '#1b2d3a'); g.addColorStop(0.42, '#3f5a68'); g.addColorStop(0.72, '#93908a'); g.addColorStop(0.9, '#d9a566'); g.addColorStop(1, '#c98249');
   c.fillStyle = g; c.fillRect(0, 0, w, h);
-  wash(c, w * 0.78, hy * 0.86, w * 0.5, '232,190,120', 0.55);
+  const sx = w * 0.8, sy = hy * 0.95, sr = Math.min(w, h) * 0.075; // botayotgan quyosh
+  wash(c, sx, sy, Math.min(w, h) * 0.75, '244,186,104', 0.75);
+  c.beginPath(); c.arc(sx, sy, sr, 0, 7); fill(c, '#f6dfae');
   for (let i = 0; i < 26; i++) { // bulutlar
     const x = rnd(i) * w * 1.1, y = hy * (0.42 + rnd(i + 30) * 0.45);
     c.save(); c.translate(x, y); c.scale(2.6, 1);
-    wash(c, 0, 0, w * (0.04 + rnd(i + 3) * 0.07), i % 3 ? '92,112,122' : '240,241,235', 0.3);
+    wash(c, 0, 0, w * (0.04 + rnd(i + 3) * 0.07), i % 3 ? '34,50,62' : '240,196,140', 0.34);
     c.restore();
   }
   for (let i = 0; i < 90; i++) { // osmon shtrixi
     const y = hy * (0.45 + rnd(i) * 0.52), x = rnd(i + 200) * w, l = 20 + rnd(i + 9) * 70;
-    line(c, x, y, x + l, y - l * 0.03, 0.5, 'rgba(28,42,52,.2)');
+    line(c, x, y, x + l, y - l * 0.03, 0.5, 'rgba(14,26,36,.28)');
   }
   // uzoqdagi kemalar
   for (const [x, k] of [[0.09, 0.9], [0.9, 1.1]]) {
     const X = w * x, s = 5 * k;
     trace(c, [[-5, 0], [-5.5, -1], [-2, -1], [-1.8, -2], [-0.8, -2], [-0.7, -3], [-0.1, -3], [0, -2], [0.6, -2], [0.7, -4.2], [1, -4.2], [1.1, -2], [2, -1.8], [2.2, -1], [6, -1.4], [5.2, 0]].map(([a, b]) => [X + a * s, hy + 3 + b * s]));
-    fill(c, 'rgba(62,80,90,.6)');
+    fill(c, 'rgba(38,46,54,.75)');
   }
   // chag'alaylar
   for (const [x, y, s] of [[0.14, 0.58, 9], [0.23, 0.52, 6], [0.87, 0.55, 7]]) {
@@ -156,11 +160,21 @@ function sea(c, w, h, y, amp, t, k, top, bottom) {
 }
 
 export function hero(c, w, h, t, d) {
-  const hy = h * 0.565; // ufq
+  const hy = h * 0.755; // ufq
   c.drawImage(paintSky(w, h, hy, d), 0, 0, w, h);
-  const u = Math.min(w / 10.9, h * 0.075, 62), amp = Math.max(5, u * 0.17);
-  sea(c, w, h, hy + 6, amp * 0.5, t * 0.6, 1, '#7d959b', '#48626d');
-  const x = w / 2, y = hy + u * 0.95;
+  const u = Math.min(w / 10.7, h * 0.092, 74), amp = Math.max(5, u * 0.17);
+  sea(c, w, h, hy + 6, amp * 0.5, t * 0.6, 1, '#8c8a80', '#43545c');
+  // quyosh yo'lagi
+  for (let i = 0; i < 16; i++) { const l = u * (0.25 + rnd(i) * 0.7), X = w * 0.8 + Math.sin(t * 0.8 + i * 2) * 5 + jit(i, u * 0.4), Y = hy + 5 + i * u * 0.07; line(c, X - l, Y, X + l, Y, 1.3, `rgba(250,214,150,${0.75 - i * 0.03})`); }
+  const x = w / 2, y = hy + u * 0.75;
+  // projektorlar osmonni sekin kezadi
+  for (const [ox, oy, a] of [[1.47, -2.9, -1.05 + Math.sin(t * 0.23) * 0.22], [-1.58, -1.95, -2.2 + Math.sin(t * 0.19 + 2) * 0.24]]) {
+    const X = x + ox * u, Y = y + oy * u, R = h * 0.95;
+    const g = c.createRadialGradient(X, Y, 0, X, Y, R);
+    g.addColorStop(0, 'rgba(255,240,200,.5)'); g.addColorStop(0.35, 'rgba(255,240,200,.16)'); g.addColorStop(1, 'rgba(255,240,200,0)');
+    trace(c, [[X, Y], [X + Math.cos(a - 0.075) * R, Y + Math.sin(a - 0.075) * R], [X + Math.cos(a + 0.075) * R, Y + Math.sin(a + 0.075) * R]]);
+    c.fillStyle = g; c.fill();
+  }
   for (let i = 9; i >= 0; i--) {
     const q = (t * 0.075 + i / 10) % 1;
     for (const f of [-0.5, 0.4]) puff(c, x + u * (f - q * 5.6), y - u * (2.35 + q * 1.5 + Math.sin(q * 7 + i) * 0.12), u * (0.28 + q * 1.15), 'dark', i, 0.62 * (1 - q) * Math.min(1, q * 9));
@@ -178,6 +192,31 @@ export function hero(c, w, h, t, d) {
   sea(c, w, h, y + u * 0.1, amp, t, 2, '#4f6c77', '#2a434f');
   sea(c, w, h, y + u * 1.35, amp * 1.4, t * 1.1, 3, '#34505d', '#182c38');
   sea(c, w, h, y + u * 2.9, amp * 1.8, t * 1.2, 4, '#213a47', '#0f1f29');
+}
+
+// Bosh sahifadagi rejim rasmlari: linkor yoki qurollar.
+export function modeArt(kind) {
+  const W = 220, H = 92, d = Math.min(3, devicePixelRatio || 1);
+  const el = sheet(W * d, H * d), c = el.getContext('2d');
+  c.scale(d, d);
+  const g = c.createLinearGradient(0, 0, 0, H);
+  for (const [at, col] of kind === 'classic' ? [[0, '#b9c6c6'], [1, '#e3d6b8']] : [[0, '#e0b183'], [1, '#c5c2b0']]) g.addColorStop(at, col);
+  c.fillStyle = g; c.fillRect(0, 0, W, H);
+  for (let i = 0; i < 9; i++) wash(c, rnd(i) * W, rnd(i + 20) * 40, 14 + rnd(i + 3) * 22, i % 2 ? '90,108,116' : '244,240,226', 0.32);
+  if (kind === 'classic') {
+    const u = 16;
+    for (let i = 0; i < 5; i++) puff(c, 106 - i * 17, 28 - i * 3, 5 + i * 3, 'dark', i, 0.6 - i * 0.1);
+    sea(c, W, H, 64, 2, 0, 1, '#7d959b', '#48626d');
+    c.drawImage(paintedShip(u * d), 110 - 6.2 * u, 70 - 4.5 * u, 12.4 * u, 5.4 * u);
+    sea(c, W, H, 73, 3, 1, 3, '#4f6c77', '#2a434f');
+  } else {
+    sea(c, W, H, 60, 3, 2, 5, '#4f7480', '#21404e');
+    drawWeapon(c, 'jet', 74, 31, 27, 0.2);
+    drawWeapon(c, 'torpedo', 150, 74, 24, -0.08);
+    for (let i = 0; i < 6; i++) { c.beginPath(); c.arc(121 - i * 7, 77 + jit(i, 3), 1.5 + rnd(i) * 2, 0, 7); stroke(c, 0.9, `rgba(${FOAM},.85)`); }
+    drawWeapon(c, 'mine', 176, 41, 17, 0.2);
+  }
+  return el;
 }
 
 // Kutish ekrani: gravyura uslubidagi kompas, mili sekin tebranadi.

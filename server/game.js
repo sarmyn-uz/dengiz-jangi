@@ -1,11 +1,11 @@
-import { SIZE, inside, shipCells, validFleet, validKit, validMines, weaponCells } from '../docs/js/rules.js';
+import { SIZE, inside, shipCells, flakCells, validFlak, validFleet, validKit, validMines, weaponCells } from '../docs/js/rules.js';
 
 // Maydon belgilari: '.' noma'lum, 'o' xato, '-' avtomatik bo'sh (cho'kkan kema atrofi),
 // 'x' tegdi, '#' cho'kdi, 'm' portlagan mina.
 const noStats = () => ({ shots: 0, hits: 0, sunk: 0 });
 const emptyShots = () => Array(SIZE * SIZE).fill('.');
-// Arsenal: kit — qolgan qurollar, mines — tirik minalar, scans — shu maydonga tushgan radarlar.
-const noArsenal = () => ({ kit: null, mines: [], scans: [] });
+// Arsenal: kit — qolgan qurollar, mines — tirik minalar, flak — hali otmagan zenit joyi, scans — shu maydonga tushgan radarlar.
+const noArsenal = () => ({ kit: null, mines: [], scans: [], flak: null });
 
 export class Game {
   constructor(mode = 'classic') {
@@ -40,12 +40,13 @@ export class Game {
     for (const p of this.players) Object.assign(p, { ships: null, shots: emptyShots(), rematch: false, stats: noStats(), delta: null, ...noArsenal() });
   }
 
-  place(p, ships, kit, mines) {
+  place(p, ships, kit, mines, flak) {
     if (this.phase !== 'placing' || p.ships || !validFleet(ships)) return false;
     if (this.mode === 'arsenal') {
-      if (!validKit(kit) || !validMines(mines, kit.mine, ships)) return false;
+      if (!validKit(kit) || !validMines(mines, kit.mine, ships) || !validFlak(flak, kit.flak)) return false;
       p.kit = { radar: kit.radar, torpedo: kit.torpedo, air: kit.air, jet: kit.jet };
       p.mines = mines.map(({ x, y }) => ({ x, y }));
+      p.flak = flak ? { y: flak.y } : null;
     }
     p.ships = ships.map(({ x, y, len, h }) => ({ x, y, len, h, hits: 0 }));
     if (this.players.every((q) => q.ships)) {
@@ -114,7 +115,12 @@ export class Game {
       foe.scans.push({ x: target.x, y: target.y, n: last.count, cells: found });
     } else if (w === 'air' || w === 'jet') {
       if (w === 'jet') last.h = target.h;
-      for (const [x, y] of cells.filter((c) => mark(c) === '.')) {
+      const guarded = new Set(foe.flak ? flakCells(foe.flak).map(String) : []);
+      if (cells.some((c) => guarded.has(String(c)))) {
+        // zenit samolyotni bomba tashlashidan oldin uradi va shu bilan sarflanadi
+        foe.flak = null;
+        last.result = 'flak';
+      } else for (const [x, y] of cells.filter((c) => mark(c) === '.')) {
         // oldingi bomba kemani cho'ktirib, bu katakni yopgan yoki o'yinni tugatgan bo'lishi mumkin
         if (mark([x, y]) === '.' && this.phase === 'battle') last.hits.push({ x, y, result: this.strike(p, foe, x, y) });
       }
@@ -132,7 +138,7 @@ export class Game {
       if (!last.hits.length) p.stats.shots++;
     }
     last.result ??= ['sunk', 'hit', 'mine'].find((r) => last.hits.some((h) => h.result === r)) ?? 'miss';
-    if (this.phase === 'battle' && ['miss', 'mine'].includes(last.result)) this.turn = foe;
+    if (this.phase === 'battle' && ['miss', 'mine', 'flak'].includes(last.result)) this.turn = foe;
     this.last = last;
     return true;
   }
@@ -196,14 +202,14 @@ export class Game {
         name: p.name, avatar: p.avatar, rating: p.rating, delta: p.delta, wins: p.wins, rematch: p.rematch, ready: !!p.ships,
         ships: p.ships?.map(clean) ?? null,
         shots: p.shots.join(''),
-        kit: p.kit, mines: p.mines,
+        kit: p.kit, mines: p.mines, flak: p.flak,
       },
       foe: foe && {
         name: foe.name, avatar: foe.avatar, rating: foe.rating, wins: foe.wins, rematch: foe.rematch, ready: !!foe.ships,
         online: !!foe.online, left: foe.left, bot: !!foe.bot,
         ships: (foe.ships ?? []).filter((s) => s.hits === s.len || this.phase === 'finished').map(clean),
         shots: foe.shots.join(''),
-        scans: foe.scans, mines: this.phase === 'finished' ? foe.mines : [],
+        scans: foe.scans, mines: this.phase === 'finished' ? foe.mines : [], flak: this.phase === 'finished' ? foe.flak : null,
       },
     };
   }

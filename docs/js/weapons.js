@@ -53,6 +53,17 @@ const DRAW = {
     for (const [x, y] of [[0.05, -0.45], [-0.36, 0.2], [0.3, 0.3]]) { wash(c, x, y, 0.17, '216,245,223', 0.9); shape(c, (p) => p.arc(x, y, 0.055, 0, 7), '#eafbee', 0); }
     c.restore();
   },
+  // zenit to'pi, yondan
+  flak(c) {
+    for (const k of [-1, 1]) line(c, 0, 0.3, k * 0.66, 0.82, 0.14);
+    shape(c, (p) => { p.moveTo(-0.78, 0.92); p.lineTo(-0.66, 0.72); p.lineTo(0.66, 0.72); p.lineTo(0.78, 0.92); p.closePath(); }, DARK);
+    c.save(); c.translate(-0.12, 0.12); c.rotate(-0.86);
+    for (const y of [-0.13, 0.13]) { shape(c, (p) => p.rect(0.05, y - 0.05, 0.98, 0.1), PALE); shape(c, (p) => p.rect(0.88, y - 0.08, 0.17, 0.16), DARK, 0.035); for (let i = 0; i < 5; i++) line(c, 0.42 + i * 0.08, y - 0.04, 0.42 + i * 0.08, y + 0.04, 0.022); }
+    shape(c, (p) => p.rect(-0.42, -0.24, 0.62, 0.48), STEEL); hatch(c, 8, (i) => [-0.34 + i * 0.065, 0.02, -0.38 + i * 0.065, 0.2]);
+    c.restore();
+    shape(c, (p) => p.arc(-0.02, 0.3, 0.24, 0, 7), '#6f7f86'); shape(c, (p) => p.arc(-0.02, 0.3, 0.09, 0, 7), BRASS, 0.035);
+    shape(c, (p) => { p.moveTo(-0.62, 0.34); p.lineTo(-0.56, -0.14); p.lineTo(-0.28, -0.3); p.lineTo(-0.3, 0.36); p.closePath(); }, STEEL);
+  },
   mine(c) {
     for (let i = 0; i < 8; i++) {
       const a = i * (Math.PI / 4) + 0.39, x = Math.cos(a), y = Math.sin(a);
