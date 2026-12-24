@@ -39,9 +39,20 @@ Render'da `BOT_TOKEN` o'zgaruvchisi kerak: server ishga tushganda botning `/star
 `DATABASE_URL` — Postgres (Neon) ulanish manzili, u ham faqat Render'da turadi. Usiz o'yin ishlaydi, lekin
 profil va reyting bo'lmaydi.
 
+## Arsenal rejimi
+
+Jangdan oldin 10 ballga to'plam yig'iladi (`docs/js/rules.js`, `WEAPONS`):
+
+- Radar (2): 3×3 joydagi ochilmagan kema kataklari soni. Navbatni olmaydi.
+- Torpeda (3): tanlangan chetdan suzadi, birinchi kema yoki minada portlaydi, o'tgan kataklari bo'sh deb ochiladi.
+- Aviazarba (4): 2×2 joy.
+- Mina (1): faqat o'z maydonida, torpedani to'xtatadi. Oddiy o'q ham uni yo'q qiladi.
+
+Torpeda va aviazarba tegsa yana otiladi, tegmasa navbat o'tadi. Raqib to'plami va minalari unga ko'rsatilmaydi.
+
 ## Reyting
 
-Elo, boshlanishi 1000. Faqat ikkala o'yinchi ham Telegram orqali kirgan o'yinlar yoziladi. Bir juftlik kuniga
+Elo, boshlanishi 1000. Klassik va Arsenal reytinglari alohida (`arsenal` jadvali). Faqat ikkala o'yinchi ham Telegram orqali kirgan o'yinlar yoziladi. Bir juftlik kuniga
 5 o'yingacha reyting oladi. 10 ta otishdan oldin tashlab ketilgan o'yin hisoblanmaydi.
 
 ## Bepul Render cheklovlari

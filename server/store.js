@@ -27,8 +27,23 @@ create table if not exists games (
 );
 create index if not exists games_winner on games (winner, id desc);
 create index if not exists games_loser on games (loser, id desc);
+alter table games add column if not exists mode text not null default 'classic';
+create table if not exists arsenal (
+  id bigint primary key references players(id),
+  rating int not null default 1000,
+  games int not null default 0,
+  wins int not null default 0,
+  shots int not null default 0,
+  hits int not null default 0,
+  sunk int not null default 0,
+  streak int not null default 0,
+  best_streak int not null default 0
+);
+create index if not exists arsenal_top on arsenal (rating desc, wins desc) where games > 0;
 `;
 
+// Klassik reyting players jadvalining o'zida, Arsenalniki alohida.
+const TABLE = { classic: 'players', arsenal: 'arsenal' };
 const K = 32;
 const FLOOR = 100;
 // Bir xil juftlik kuniga shuncha o'yindan keyin reyting olmaydi (kelishib ball yig'ishga qarshi).
@@ -65,16 +80,19 @@ export class Store {
     return rows[0] && this.full(rows[0]);
   }
 
-  async get(id) {
+  async get(id, mode = 'classic') {
     const { rows } = await this.db.query('select * from players where id = $1', [id]);
-    return rows[0] && this.full(rows[0]);
+    if (!rows[0] || mode === 'classic') return rows[0] && this.full(rows[0]);
+    const s = await this.db.query(`select * from ${TABLE[mode]} where id = $1`, [id]);
+    const none = { rating: 1000, games: 0, wins: 0, shots: 0, hits: 0, sunk: 0, streak: 0, best_streak: 0 };
+    return this.full({ ...rows[0], ...none, ...s.rows[0] }, mode);
   }
 
-  async full(p) {
+  async full(p, mode = 'classic') {
     let place = null;
     if (p.games > 0) {
       const { rows } = await this.db.query(
-        'select count(*)::int as n from players where games > 0 and (rating, wins, -id) > ($1::int, $2::int, -$3::bigint)',
+        `select count(*)::int as n from ${TABLE[mode]} where games > 0 and (rating, wins, -id) > ($1::int, $2::int, -$3::bigint)`,
         [p.rating, p.wins, p.id]);
       place = rows[0].n + 1;
     }
@@ -85,40 +103,42 @@ export class Store {
     };
   }
 
-  async recent(id, limit = 6) {
+  async recent(id, mode = 'classic', limit = 6) {
     const { rows } = await this.db.query(
       `select g.at, g.winner = $1 as won, case when g.winner = $1 then g.win_delta else g.lose_delta end as delta, o.name, o.avatar
        from games g join players o on o.id = case when g.winner = $1 then g.loser else g.winner end
-       where g.winner = $1 or g.loser = $1 order by g.id desc limit $2`, [id, limit]);
+       where (g.winner = $1 or g.loser = $1) and g.mode = $2 order by g.id desc limit $3`, [id, mode, limit]);
     return rows.map((r) => ({ at: new Date(r.at).getTime(), won: r.won, delta: r.delta, name: r.name, avatar: r.avatar }));
   }
 
-  async top(limit = 50) {
+  async top(mode = 'classic', limit = 50) {
     const { rows } = await this.db.query(
-      `select id, name, avatar, rating, wins, games from players where games > 0
-       order by rating desc, wins desc, id limit $1`, [limit]);
+      `select p.id, p.name, p.avatar, s.rating, s.wins, s.games from ${TABLE[mode]} s join players p on p.id = s.id
+       where s.games > 0 order by s.rating desc, s.wins desc, s.id limit $1`, [limit]);
     return rows.map((r) => ({ ...r, id: Number(r.id) }));
   }
 
   // winner/loser: { id, shots, hits, sunk }
-  async record({ winner, loser, reason }) {
+  async record({ winner, loser, reason, mode = 'classic' }) {
+    const table = TABLE[mode];
     return this.db.tx(async (query) => {
+      if (mode !== 'classic') await query(`insert into ${table} (id) select id from players where id = $1 or id = $2 order by id on conflict do nothing`, [winner.id, loser.id]);
       // id tartibida qulflaymiz, shunda ikki o'yin bir-birini kutib qolmaydi
-      const { rows } = await query('select id, rating from players where id = $1 or id = $2 order by id for update', [winner.id, loser.id]);
+      const { rows } = await query(`select id, rating from ${table} where id = $1 or id = $2 order by id for update`, [winner.id, loser.id]);
       const rating = (id) => rows.find((r) => Number(r.id) === id).rating;
       const played = await query(
-        `select count(*)::int as n from games where at > now() - interval '1 day'
-         and ((winner = $1 and loser = $2) or (winner = $2 and loser = $1))`, [winner.id, loser.id]);
+        `select count(*)::int as n from games where mode = $3 and at > now() - interval '1 day'
+         and ((winner = $1 and loser = $2) or (winner = $2 and loser = $1))`, [winner.id, loser.id, mode]);
       const d = played.rows[0].n < PAIR_LIMIT ? elo(rating(winner.id), rating(loser.id)) : { win: 0, lose: 0 };
       const save = (p, won, delta) => query(
-        `update players set rating = rating + $2, games = games + 1, wins = wins + $3, shots = shots + $4, hits = hits + $5, sunk = sunk + $6,
+        `update ${table} set rating = rating + $2, games = games + 1, wins = wins + $3, shots = shots + $4, hits = hits + $5, sunk = sunk + $6,
          streak = case when $3 = 1 then streak + 1 else 0 end,
          best_streak = greatest(best_streak, case when $3 = 1 then streak + 1 else 0 end)
          where id = $1`, [p.id, delta, won, p.shots, p.hits, p.sunk]);
       await save(winner, 1, d.win);
       await save(loser, 0, d.lose);
-      await query('insert into games (winner, loser, reason, win_delta, lose_delta) values ($1, $2, $3, $4, $5)',
-        [winner.id, loser.id, reason, d.win, d.lose]);
+      await query('insert into games (winner, loser, reason, win_delta, lose_delta, mode) values ($1, $2, $3, $4, $5, $6)',
+        [winner.id, loser.id, reason, d.win, d.lose, mode]);
       return { win: d.win, lose: d.lose, winnerRating: rating(winner.id) + d.win, loserRating: rating(loser.id) + d.lose };
     });
   }

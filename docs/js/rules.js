@@ -59,3 +59,62 @@ export function randomFleet() {
     if (ships.length === FLEET.length) return ships;
   }
 }
+
+// ---------- Arsenal rejimi ----------
+export const MODES = ['classic', 'arsenal'];
+export const BUDGET = 10;
+export const WEAPONS = {
+  radar: { cost: 2, max: 2 },
+  torpedo: { cost: 3, max: 3 },
+  air: { cost: 4, max: 2 },
+  mine: { cost: 1, max: 4 },
+};
+export const DEFAULT_KIT = { radar: 1, torpedo: 1, air: 1, mine: 1 };
+export const kitCost = (kit) => Object.keys(WEAPONS).reduce((sum, w) => sum + WEAPONS[w].cost * kit[w], 0);
+export const validKit = (kit) => !!kit && typeof kit === 'object'
+  && Object.entries(WEAPONS).every(([w, { max }]) => Number.isInteger(kit[w]) && kit[w] >= 0 && kit[w] <= max)
+  && kitCost(kit) <= BUDGET;
+
+// Mina bo'sh katakka qo'yiladi, kema yonida turishi mumkin.
+export function validMines(mines, count, ships) {
+  if (!Array.isArray(mines) || mines.length !== count) return false;
+  const busy = new Set(ships.flatMap(shipCells).map(String));
+  return mines.every((m) => {
+    if (!m || !Number.isInteger(m.x) || !Number.isInteger(m.y) || !inside(m.x, m.y)) return false;
+    const key = String([m.x, m.y]);
+    return !busy.has(key) && !!busy.add(key);
+  });
+}
+
+// keep: joyida qolishi mumkin bo'lgan minalar; qolganlariga tasodifiy bo'sh katak topiladi.
+export function layMines(count, ships, keep = []) {
+  const busy = new Set(ships.flatMap(shipCells).map(String));
+  const mines = [];
+  for (const { x, y } of keep) {
+    if (mines.length < count && !busy.has(`${x},${y}`)) { mines.push({ x, y }); busy.add(`${x},${y}`); }
+  }
+  while (mines.length < count) {
+    const x = Math.floor(Math.random() * SIZE), y = Math.floor(Math.random() * SIZE);
+    if (!busy.has(`${x},${y}`)) { mines.push({ x, y }); busy.add(`${x},${y}`); }
+  }
+  return mines;
+}
+
+export const SIDES = ['l', 'r', 't', 'b'];
+// Torpeda yo'li: chetdan (chap, o'ng, tepa, past) qarama-qarshi chetgacha kataklar.
+export const torpedoPath = (side, i) => Array.from({ length: SIZE }, (_, k) => {
+  const far = SIZE - 1 - k;
+  return { l: [k, i], r: [far, i], t: [i, k], b: [i, far] }[side];
+});
+const square = (x, y, n) => Array.from({ length: n * n }, (_, k) => [x + (k % n), y + Math.floor(k / n)]);
+export const airCells = (x, y) => square(x, y, 2); // (x, y) chap yuqori katak
+export const radarCells = (x, y) => square(x - 1, y - 1, 3); // (x, y) markaz
+
+// Qurol qamrab oladigan kataklar; nishon noto'g'ri bo'lsa null.
+export function weaponCells({ w, x, y, side, i }) {
+  const within = (v, a, b) => Number.isInteger(v) && v >= a && v <= b;
+  if (w === 'air') return within(x, 0, SIZE - 2) && within(y, 0, SIZE - 2) ? airCells(x, y) : null;
+  if (w === 'radar') return within(x, 1, SIZE - 2) && within(y, 1, SIZE - 2) ? radarCells(x, y) : null;
+  if (w === 'torpedo') return SIDES.includes(side) && within(i, 0, SIZE - 1) ? torpedoPath(side, i) : null;
+  return null;
+}

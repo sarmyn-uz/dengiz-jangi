@@ -37,7 +37,7 @@ h3 { font-size: 19px; font-weight: 800; line-height: 1.15; overflow-wrap: anywhe
   text-align: center;
 }
 body[data-screen=profile] #profile, body[data-screen=top] #top,
-body[data-screen=home] #home, body[data-screen=waiting] #waiting,
+body[data-screen=kit] #kit, body[data-screen=home] #home, body[data-screen=waiting] #waiting,
 body[data-screen=placing] #placing, body[data-screen=battle] #battle { display: flex; }
 
 #home {
@@ -117,6 +117,43 @@ input::placeholder { color: #c3ced0; text-transform: none; font-weight: 500; opa
 .credit { justify-self: center; font-size: 14px; color: #c3ced0; text-underline-offset: 3px; }
 [aria-pressed=true] .off, [aria-pressed=false] .on { display: none; }
 body[data-screen=home] #leave, body:not([data-screen=home]) #meChip { display: none; }
+
+/* Klassik / Arsenal */
+.modes { display: flex; width: 100%; max-width: 330px; border: 1.5px solid var(--ink); border-radius: 4px 3px 5px 3px; overflow: hidden; }
+.modes button { flex: 1; min-height: 44px; font: inherit; font-weight: 800; color: var(--ink); background: #f4f5f1; border: 0; cursor: pointer; touch-action: manipulation; }
+.modes [aria-checked=true] { background: var(--ink); color: var(--paper); }
+#home .modes { border-color: var(--paper); }
+#home .modes button { background: rgb(14 28 38 / .6); color: var(--paper); }
+#home .modes [aria-checked=true] { background: var(--paper); color: var(--ink); }
+
+/* to'plam yig'ish */
+.budget { font: 800 22px/1.1 var(--serif); font-variant-numeric: lining-nums; }
+.kit li { gap: 12px; padding: 9px 2px; }
+.kit canvas { flex: none; }
+.about { flex: 1; min-width: 0; }
+.about b, .about span { display: block; }
+.about b { font-weight: 800; font-size: 19px; line-height: 1.2; }
+.about small { font-size: 16px; font-weight: 700; color: var(--red); }
+.about span { font-size: 16px; line-height: 1.2; color: var(--soft); }
+.steps { display: flex; align-items: center; }
+.steps b { min-width: 20px; text-align: center; font-size: 21px; font-weight: 800; font-variant-numeric: lining-nums; }
+.step { width: 40px; height: 44px; padding: 0; font: 800 27px/1 'Alegreya Sans', sans-serif; color: var(--ink); background: none; border: 0; cursor: pointer; touch-action: manipulation; }
+@media (max-height: 640px) { #kit { gap: 6px; } .kit li { padding-block: 5px; } }
+@media (max-width: 370px) { .status { font-size: 23px; } #kit { padding-inline: 8px; } .kit li { gap: 8px; } .step { width: 36px; } }
+.step:disabled { opacity: .25; }
+#placeButtons .btn { padding-inline: 16px; }
+#placeButtons { gap: 9px; }
+
+/* jangdagi qurollar qatori */
+.weapons { display: flex; gap: 8px; width: min(100%, max(240px, (var(--vh) - 206px) / 1.46)); min-width: 280px; }
+.weapons button {
+  flex: 1; display: flex; align-items: center; justify-content: center; gap: 7px; height: 44px; padding: 0;
+  font: inherit; color: var(--ink); background: #f4f5f1; border: 1.5px solid var(--ink); border-radius: 4px 3px 5px 3px; cursor: pointer; touch-action: manipulation;
+}
+.weapons b { font-weight: 800; font-size: 20px; font-variant-numeric: lining-nums; }
+.weapons [aria-pressed=true] { background: #ffdf9a; box-shadow: inset 0 0 0 2px var(--ink); }
+.weapons button:disabled { opacity: .45; }
+.arsenal #foeBoard, .arsenal .bottom { width: min(100%, max(240px, (var(--vh) - 206px) / 1.46)); }
 
 .page { justify-content: flex-start; padding-inline: 16px; }
 .badge { display: block; flex: none; }

@@ -5,8 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { randomBytes, randomInt } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { Game } from './game.js';
-import { CAPTAIN, aim } from './captain.js';
-import { BADGES, REACTIONS, REACT_COOLDOWN, randomFleet } from '../docs/js/rules.js';
+import { CAPTAIN, KITS, aim, pickWeapon } from './captain.js';
+import { BADGES, REACTIONS, REACT_COOLDOWN, layMines, randomFleet } from '../docs/js/rules.js';
 import { verifyInitData } from './telegram.js';
 import { WEBHOOK_PATH, registerWebhook, replyTo, validSecret } from './bot.js';
 
@@ -88,13 +88,23 @@ export function createServer({ botToken = '', awayMs = 120_000, store = null, de
       room.timer = null;
       // odam uzilib qolsa kutamiz, qaytganda broadcast yana chaqiradi
       if (game.turn !== bot || !human(room)?.online) return;
-      const { x, y } = aim(game.view(bot).foe);
-      game.shoot(bot, x, y);
+      const view = game.view(bot);
+      const weapon = pickWeapon(view);
+      if (!weapon || !game.use(bot, weapon)) {
+        const { x, y } = aim(view.foe);
+        game.shoot(bot, x, y);
+      }
       if (game.phase === 'finished') captainReact(room, ['smug', 'salute'], 1);
       else if (game.last.result === 'sunk') captainReact(room, ['smug', 'laugh'], 0.35);
       broadcast(room);
     }, botMs * (1 + Math.random() * 0.6));
     room.timer.unref();
+  }
+
+  function captainPlace({ game, bot }) {
+    const ships = randomFleet();
+    const kit = KITS[randomInt(KITS.length)];
+    game.place(bot, ships, kit, layMines(kit.mine, ships));
   }
 
   function captainReact(room, moods, chance) {
@@ -124,7 +134,7 @@ export function createServer({ botToken = '', awayMs = 120_000, store = null, de
     const w = game.winner, l = game.other(w), { round, reason } = game;
     if (!w.tgId || !l.tgId || w.tgId === l.tgId) return;
     if (reason === 'left' && w.stats.shots + l.stats.shots < MIN_SHOTS) return;
-    const res = await attempt((s) => s.record({ reason, winner: { id: w.tgId, ...w.stats }, loser: { id: l.tgId, ...l.stats } }));
+    const res = await attempt((s) => s.record({ reason, mode: game.mode, winner: { id: w.tgId, ...w.stats }, loser: { id: l.tgId, ...l.stats } }));
     if (!res) return;
     w.rating = res.winnerRating;
     l.rating = res.loserRating;
@@ -136,11 +146,13 @@ export function createServer({ botToken = '', awayMs = 120_000, store = null, de
 
   const publicMe = (p) => { if (!p) return null; const { id, ...rest } = p; return rest; };
 
-  function newRoom() {
+  const modeOf = (m) => (m.mode === 'arsenal' ? 'arsenal' : 'classic');
+
+  function newRoom(mode) {
     let code;
     do code = Array.from({ length: 6 }, () => CODE_CHARS[randomInt(CODE_CHARS.length)]).join('');
     while (rooms.has(code));
-    const room = { code, game: new Game(), touched: Date.now() };
+    const room = { code, game: new Game(mode), touched: Date.now() };
     rooms.set(code, room);
     return room;
   }
@@ -187,9 +199,12 @@ export function createServer({ botToken = '', awayMs = 120_000, store = null, de
     broadcast(room);
   }
 
-  async function identity(ws, m) {
+  async function identity(ws, m, mode) {
     const user = ws.user ?? verifyInitData(m.initData, botToken);
-    const p = user && (await attempt((s) => s.login(user.id, cleanName(user.first_name) || 'Mehmon')));
+    const p = user && (await attempt(async (s) => {
+      const base = await s.login(user.id, cleanName(user.first_name) || 'Mehmon');
+      return mode === 'arsenal' ? s.get(user.id, mode) : base;
+    }));
     return {
       tgId: user?.id ?? null, name: p?.name ?? (cleanName(user?.first_name ?? m.name) || 'Mehmon'),
       avatar: p?.avatar ?? null, rating: p?.rating ?? null,
@@ -202,6 +217,16 @@ export function createServer({ botToken = '', awayMs = 120_000, store = null, de
     attach(ws, room, p);
   };
 
+  // O'yinchi yurishidan keyin; ok=false bo'lsa sahifani haqiqiy holatga qaytaramiz.
+  function moved(ws, ok) {
+    const { room, player } = ws, { bot, game } = room;
+    if (!ok) return send(ws, { t: 'state', code: room.code, ...game.view(player) });
+    if (bot && game.phase === 'finished') captainReact(room, ['salute'], 1);
+    else if (bot && game.last.result === 'sunk') captainReact(room, ['angry', 'shock', 'cry'], 0.4);
+    broadcast(room);
+    settle(room);
+  }
+
   const handlers = {
     ping: (ws) => send(ws, { t: 'pong' }),
     async auth(ws, m) {
@@ -211,10 +236,10 @@ export function createServer({ botToken = '', awayMs = 120_000, store = null, de
       const me = user && (await attempt((s) => s.login(user.id, cleanName(user.first_name) || 'Mehmon')));
       send(ws, { t: 'me', me: publicMe(me) });
     },
-    async profile(ws) {
-      const id = ws.user?.id;
-      const data = id && (await attempt(async (s) => ({ me: publicMe(await s.get(id)), recent: await s.recent(id) })));
-      send(ws, data ? { t: 'profile', ...data } : { t: 'profile', me: null });
+    async profile(ws, m) {
+      const id = ws.user?.id, mode = modeOf(m);
+      const data = id && (await attempt(async (s) => ({ me: publicMe(await s.get(id, mode)), recent: await s.recent(id, mode) })));
+      send(ws, data ? { t: 'profile', mode, ...data } : { t: 'profile', mode, me: null });
     },
     async edit(ws, m) {
       const name = cleanName(m.name);
@@ -222,36 +247,39 @@ export function createServer({ botToken = '', awayMs = 120_000, store = null, de
       const me = await attempt((s) => s.edit(ws.user.id, { name, avatar: m.avatar }));
       send(ws, me ? { t: 'me', me: publicMe(me), saved: true } : { t: 'error', code: 'not_saved' });
     },
-    async top(ws) {
-      const id = ws.user?.id;
-      const data = await attempt(async (s) => ({ rows: await s.top(), me: id ? publicMe(await s.get(id)) : null }));
+    async top(ws, m) {
+      const id = ws.user?.id, mode = modeOf(m);
+      const data = await attempt(async (s) => ({ rows: await s.top(mode), me: id ? publicMe(await s.get(id, mode)) : null }));
       send(ws, {
-        t: 'top', me: data?.me ?? null,
+        t: 'top', mode, me: data?.me ?? null,
         rows: data ? data.rows.map(({ id: pid, ...r }) => ({ ...r, mine: pid === id })) : null,
       });
     },
     async create(ws, m) {
       if (rooms.size >= MAX_ROOMS) return send(ws, { t: 'error', code: 'busy' });
-      const who = await identity(ws, m);
+      const mode = modeOf(m);
+      const who = await identity(ws, m, mode);
       if (ws.readyState !== 1) return;
       handlers.leave(ws);
-      enter(ws, newRoom(), who);
+      enter(ws, newRoom(mode), who);
     },
     async practice(ws, m) {
       if (rooms.size >= MAX_ROOMS) return send(ws, { t: 'error', code: 'busy' });
-      const who = await identity(ws, m);
+      const mode = modeOf(m);
+      const who = await identity(ws, m, mode);
       if (ws.readyState !== 1) return;
       handlers.leave(ws);
-      const room = newRoom();
+      const room = newRoom(mode);
       room.bot = room.game.add({ ...CAPTAIN, token: null, ws: null, online: true });
       enter(ws, room, who);
-      room.game.place(room.bot, randomFleet());
+      captainPlace(room);
       broadcast(room);
     },
     async join(ws, m) {
-      const who = await identity(ws, m);
+      const code = String(m.code).toUpperCase();
+      const who = await identity(ws, m, rooms.get(code)?.game.mode);
       if (ws.readyState !== 1) return;
-      const room = rooms.get(String(m.code).toUpperCase());
+      const room = rooms.get(code); // kutish paytida yopilgan bo'lishi mumkin
       if (!room) return send(ws, { t: 'error', code: 'no_room' });
       if (ws.room === room) return;
       const same = who.tgId && room.game.players.find((p) => p.tgId === who.tgId && !p.left);
@@ -266,24 +294,20 @@ export function createServer({ botToken = '', awayMs = 120_000, store = null, de
       attach(ws, room, p);
     },
     place(ws, m) {
-      if (ws.room && ws.room.game.place(ws.player, m.ships)) broadcast(ws.room);
+      if (ws.room && ws.room.game.place(ws.player, m.ships, m.kit, m.mines)) broadcast(ws.room);
     },
     shoot(ws, m) {
-      if (!ws.room) return;
-      if (ws.room.game.shoot(ws.player, m.x, m.y)) {
-        const { bot, game } = ws.room;
-        if (bot && game.phase === 'finished') captainReact(ws.room, ['salute'], 1);
-        else if (bot && game.last.result === 'sunk') captainReact(ws.room, ['angry', 'shock', 'cry'], 0.4);
-        broadcast(ws.room);
-        settle(ws.room);
-      } else send(ws, { t: 'state', code: ws.room.code, ...ws.room.game.view(ws.player) });
+      if (ws.room) moved(ws, ws.room.game.shoot(ws.player, m.x, m.y));
+    },
+    use(ws, m) {
+      if (ws.room) moved(ws, ws.room.game.use(ws.player, m));
     },
     rematch(ws) {
       if (!ws.room) return;
       const { game, bot } = ws.room;
       if (bot) game.rematch(bot);
       if (!game.rematch(ws.player)) return;
-      if (bot) game.place(bot, randomFleet());
+      if (bot) captainPlace(ws.room);
       broadcast(ws.room);
     },
     react(ws, m) {

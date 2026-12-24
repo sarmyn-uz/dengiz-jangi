@@ -1,4 +1,5 @@
-import { SIZE, inside, shipCells, canPlace } from './rules.js';
+import { SIZE, inside, shipCells, canPlace, layMines, radarCells, torpedoPath, weaponCells } from './rules.js';
+import { burst, drawWeapon } from './weapons.js';
 import { FOAM, INK, flame, jit, line, puff, rnd, ship as drawShip, stroke, wash, water } from './sketch.js';
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -43,6 +44,9 @@ export class Board {
     Object.assign(this, { canvas, colors });
     this.ships = [];
     this.shots = '.'.repeat(100);
+    this.mines = [];
+    this.scans = []; // radar natijalari: { x, y, n }
+    this.weapon = null; // qo'ldagi maxsus qurol
     this.effects = [];
     this.mode = 'view'; // view | aim | place
     this.aim = null;
@@ -120,8 +124,14 @@ export class Board {
       line(c, X, Y, X2, Y2, Math.max(1.3, s * 0.075), '#d8493c');
     }
 
-    if (this.lastShot) this.paintCorner(c, pad + this.lastShot.x * s, pad + this.lastShot.y * s, s);
-    if (drag) {
+    for (const [i, m] of this.mines.entries()) if (drag?.mine !== i) drawWeapon(c, 'mine', pad + (m.x + 0.5) * s, pad + (m.y + 0.5) * s, s * 0.4);
+    for (const scan of this.scans) this.paintScan(c, scan, pad, s);
+    if (this.lastShot) this.paintCorner(c, pad + this.lastShot.x * s, pad + this.lastShot.y * s, s * (this.lastShot.size ?? 1), s);
+    if (drag?.mine >= 0) {
+      c.globalAlpha = drag.ok ? 1 : 0.4;
+      drawWeapon(c, 'mine', pad + (drag.ghost.x + 0.5) * s, pad + (drag.ghost.y + 0.5) * s, s * 0.5);
+      c.globalAlpha = 1;
+    } else if (drag) {
       const { ghost, ok } = drag;
       drawShip(c, pad + ghost.x * s, pad + ghost.y * s, ghost.len, ghost.h, s, d, ok ? 'ok' : 'bad');
     }
@@ -145,17 +155,32 @@ export class Board {
     for (const i of [lw / 2, q + t, pad]) { c.lineWidth = lw; c.strokeRect(i, i, w - 2 * i, w - 2 * i); }
   }
 
-  paintCorner(c, X, Y, s) {
-    const q = s * 0.06, l = s * 0.24, e = s - q;
+  // Radar doirasi: burchagida kema kataklari soni. Hammasi ochilgach kerak emas.
+  paintScan(c, { x, y, n }, pad, s) {
+    if (!radarCells(x, y).some(([a, b]) => this.shots[b * SIZE + a] === '.')) return;
+    const X = pad + (x - 1) * s, Y = pad + (y - 1) * s;
+    c.fillStyle = 'rgba(150,226,180,.13)'; c.fillRect(X, Y, s * 3, s * 3);
+    c.setLineDash([s * 0.16, s * 0.2]);
+    c.strokeStyle = '#a9e6bd'; c.lineWidth = Math.max(1, s * 0.05); c.strokeRect(X + s * 0.05, Y + s * 0.05, s * 2.9, s * 2.9);
+    c.setLineDash([]);
+    const r = Math.max(6, s * 0.3);
+    c.beginPath(); c.arc(X + r * 0.8, Y + r * 0.8, r, 0, 7); c.fillStyle = '#a9e6bd'; c.fill(); stroke(c, Math.max(0.8, s * 0.04));
+    c.fillStyle = INK; c.font = `800 ${r * 1.5}px "Alegreya Sans", sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(n, X + r * 0.8, Y + r * 0.88);
+  }
+
+  paintCorner(c, X, Y, s, unit = s) {
+    const q = unit * 0.06, l = unit * 0.24, e = s - q;
     c.beginPath();
     for (const [x, y, dx, dy] of [[q, q, 1, 1], [e, q, -1, 1], [e, e, -1, -1], [q, e, 1, -1]]) {
       c.moveTo(X + x + dx * l, Y + y); c.lineTo(X + x, Y + y); c.lineTo(X + x, Y + y + dy * l);
     }
-    stroke(c, Math.max(1.2, s * 0.055), '#f3d9a0');
+    stroke(c, Math.max(1.2, unit * 0.055), '#f3d9a0');
   }
 
   paintMark(c, m, x, y, s, seed) {
-    if (m === '-') {
+    if (m === 'm') burst(c, x, y, s, seed);
+    else if (m === '-') {
       c.beginPath(); c.arc(x, y, Math.max(0.9, s * 0.045), 0, 7);
       c.fillStyle = `rgba(${FOAM},.7)`; c.fill();
     } else if (m === 'o') {
@@ -199,7 +224,30 @@ export class Board {
     }
   }
 
+  // Qurol qamrovi: kataklar yoritiladi, torpedada chetdan o'q chiqadi.
+  paintTarget(c, pad, s) {
+    const cells = weaponCells(this.aim);
+    const free = cells.some(([x, y]) => this.shots[y * SIZE + x] === '.');
+    const col = free ? '#ffdf9a' : 'rgba(236,243,241,.4)';
+    const xs = cells.map((p) => p[0]), ys = cells.map((p) => p[1]);
+    const X = pad + Math.min(...xs) * s, Y = pad + Math.min(...ys) * s;
+    const w = (Math.max(...xs) - Math.min(...xs) + 1) * s, h = (Math.max(...ys) - Math.min(...ys) + 1) * s;
+    c.fillStyle = `rgba(255,223,154,${free ? 0.24 : 0.08})`; c.fillRect(X, Y, w, h);
+    for (const [k, q] of [[s * 0.12, 'rgba(12,22,30,.55)'], [s * 0.06, col]]) { c.beginPath(); c.rect(X, Y, w, h); stroke(c, k, q); }
+    if (this.aim.w !== 'torpedo') return;
+    const [[ax, ay], [bx, by]] = cells;
+    const a = Math.atan2(by - ay, bx - ax);
+    drawWeapon(c, 'torpedo', pad + (ax + 0.5) * s, pad + (ay + 0.5) * s, s * 0.62, a);
+    for (let i = 2; i < SIZE; i += 2) {
+      const x = pad + (cells[i][0] + 0.5) * s, y = pad + (cells[i][1] + 0.5) * s, l = s * 0.22;
+      c.beginPath();
+      c.moveTo(x - Math.cos(a - 0.8) * l, y - Math.sin(a - 0.8) * l); c.lineTo(x, y); c.lineTo(x - Math.cos(a + 0.8) * l, y - Math.sin(a + 0.8) * l);
+      stroke(c, s * 0.08, col);
+    }
+  }
+
   paintAim(c, pad, s) {
+    if (this.aim.w) return this.paintTarget(c, pad, s);
     const { x, y } = this.aim;
     const free = this.shots[y * SIZE + x] === '.';
     const X = pad + (x + 0.5) * s, Y = pad + (y + 0.5) * s, E = pad + SIZE * s;
@@ -230,7 +278,36 @@ export class Board {
     const x = pad + (e.x + 0.5) * s, y = pad + (e.y + 0.5) * s;
     const S = Math.max(s, 24); // kichik maydonda ham effekt ko'rinsin
     const out = 1 - (1 - t) ** 3;
-    if (e.type === 'shell') {
+    if (e.type === 'torpedo') {
+      const X = pad + (e.from[0] + 0.5 + (e.x - e.from[0]) * t) * s, Y = pad + (e.from[1] + 0.5 + (e.y - e.from[1]) * t) * s;
+      const X0 = pad + (e.from[0] + 0.5) * s, Y0 = pad + (e.from[1] + 0.5) * s;
+      for (const k of [-1, 1]) {
+        const ox = -Math.sin(e.angle) * k * s * 0.13, oy = Math.cos(e.angle) * k * s * 0.13;
+        const g = c.createLinearGradient(X0, Y0, X + 0.01, Y + 0.01);
+        g.addColorStop(0, `rgba(${FOAM},0)`); g.addColorStop(1, `rgba(${FOAM},.85)`);
+        line(c, X0 + ox, Y0 + oy, X + ox * 0.4, Y + oy * 0.4, S * 0.07, g);
+      }
+      for (let i = 0; i < 8; i++) {
+        const q = Math.max(0, t - i * 0.03);
+        puff(c, X0 + (X - X0) * (t ? q / t : 0) + jit(i + e.seed, s * 0.1), Y0 + (Y - Y0) * (t ? q / t : 0) + jit(i * 3, s * 0.1), S * 0.2, 'light', i, 0.6 - i * 0.07);
+      }
+      drawWeapon(c, 'torpedo', X, Y, S * 0.62, e.angle);
+    } else if (e.type === 'plane') {
+      // maydonni chapdan o'ngga kesib o'tadi, nishon ustida bomba tashlaydi
+      const X = -S * 2 + (w + S * 4) * t, Y = pad + e.y * s + S * 1.2 * (0.5 - t);
+      c.globalAlpha = 0.28;
+      c.beginPath(); c.ellipse(X - S * 0.3, Y + S * 1.4, S * 1.1, S * 0.5, 0, 0, 7); c.fillStyle = '#0c161e'; c.fill();
+      c.globalAlpha = 1;
+      drawWeapon(c, 'air', X, Y, S * 1.75, -0.08);
+    } else if (e.type === 'sonar') {
+      const R = s * 1.5, a = t * Math.PI * 4;
+      c.save(); c.beginPath(); c.rect(x - R, y - R, R * 2, R * 2); c.clip();
+      c.globalAlpha = Math.min(1, (1 - t) * 4);
+      wash(c, x, y, R * 1.4, '120,214,160', 0.4);
+      for (let i = 0; i < 12; i++) { c.beginPath(); c.moveTo(x, y); c.arc(x, y, R * 1.45, a - i * 0.09 - 0.1, a - i * 0.09); c.fillStyle = `rgba(190,245,208,${0.5 - i * 0.04})`; c.fill(); }
+      for (const k of [0, 0.5]) { const q = (t * 2 + k) % 1; c.beginPath(); c.arc(x, y, R * 1.4 * q, 0, 7); stroke(c, S * 0.06, `rgba(200,250,216,${1 - q})`); }
+      c.restore(); c.globalAlpha = 1;
+    } else if (e.type === 'shell') {
       const at = (q) => {
         const px = w / 2 + (x - w / 2) * q, gy = w + (y - w) * q;
         return [px, gy - Math.sin(q * Math.PI) * w * 0.22, gy];
@@ -286,7 +363,9 @@ export class Board {
   }
 
   // Yangi holatni o'q uchishi va portlash bilan ko'rsatadi.
-  async strike({ x, y, result }, data, onImpact) {
+  async strike(last, data, onImpact) {
+    const { x, y, result, weapon } = last;
+    if (weapon) return this.special(last, data, onImpact);
     if (!calm) await this.effect('shell', x, y, 430);
     onImpact();
     this.set({ ...data, lastShot: { x, y } });
@@ -295,13 +374,46 @@ export class Board {
       return wait(600);
     }
     const sunk = result === 'sunk';
+    this.explode(x, y, sunk);
+    return wait(sunk ? 900 : 600);
+  }
+
+  explode(x, y, big) {
     if (!calm) {
-      this.effect('boom', x, y, sunk ? 1300 : 900, { big: sunk });
+      this.effect('boom', x, y, big ? 1300 : 900, { big });
       this.canvas.classList.remove('shake');
       void this.canvas.offsetWidth;
       this.canvas.classList.add('shake');
     }
-    return wait(sunk ? 900 : 600);
+  }
+
+  // Torpeda, aviazarba va radar.
+  async special({ x, y, weapon, side, i, hits, result }, data, onImpact) {
+    const show = (lastShot) => { onImpact(); this.set({ ...data, lastShot }); };
+    if (weapon === 'radar') {
+      if (!calm) await this.effect('sonar', x, y, 1100);
+      show(null);
+      return wait(900);
+    }
+    if (weapon === 'torpedo') {
+      const [from, next] = torpedoPath(side, i);
+      const run = Math.abs(x - from[0]) + Math.abs(y - from[1]);
+      if (!calm) await this.effect('torpedo', x, y, 250 + run * 95, { from, angle: Math.atan2(next[1] - from[1], next[0] - from[0]) });
+      show({ x, y });
+      if (hits.length) this.explode(x, y, result === 'sunk');
+      return wait(result === 'sunk' ? 1000 : 800);
+    }
+    if (!calm) {
+      this.effect('plane', x, y + 1, 1300);
+      await wait(250 + 90 * x);
+    }
+    show({ x, y, size: 2 });
+    for (const h of hits) {
+      if (h.result === 'miss') { if (!calm) this.effect('splash', h.x, h.y, 850); }
+      else this.explode(h.x, h.y, h.result === 'sunk');
+      if (!calm) await wait(90);
+    }
+    return wait(900);
   }
 
   // --- boshqaruv ---
@@ -313,8 +425,19 @@ export class Board {
 
   setAim(fx, fy) {
     const x = Math.floor(fx), y = Math.floor(fy);
-    const next = inside(x, y) ? { x, y } : null;
-    if (next?.x !== this.aim?.x || next?.y !== this.aim?.y) this.set({ aim: next });
+    const next = inside(x, y) ? this.target(fx, fy, x, y) : null;
+    if (JSON.stringify(next) !== JSON.stringify(this.aim)) this.set({ aim: next });
+  }
+
+  target(fx, fy, x, y) {
+    const w = this.weapon;
+    const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+    if (w === 'air') return { w, x: clamp(Math.round(fx) - 1, 0, SIZE - 2), y: clamp(Math.round(fy) - 1, 0, SIZE - 2) };
+    if (w === 'radar') return { w, x: clamp(x, 1, SIZE - 2), y: clamp(y, 1, SIZE - 2) };
+    if (w !== 'torpedo') return { x, y };
+    // torpeda barmoqqa eng yaqin chetdan chiqadi
+    const side = Object.entries({ l: fx, r: SIZE - fx, t: fy, b: SIZE - fy }).sort((a, b) => a[1] - b[1])[0][0];
+    return { w, side, i: side === 'l' || side === 'r' ? y : x };
   }
 
   down(e) {
@@ -325,6 +448,12 @@ export class Board {
       this.setAim(fx, fy);
     } else if (this.mode === 'place') {
       const x = Math.floor(fx), y = Math.floor(fy);
+      const mine = this.mines.findIndex((m) => m.x === x && m.y === y);
+      if (mine >= 0) {
+        this.canvas.setPointerCapture(e.pointerId);
+        this.drag = { mine, fx, fy, moved: false, ghost: { x, y }, ok: true };
+        return;
+      }
       const i = this.ships.findIndex((s) => shipCells(s).some(([a, b]) => a === x && b === y));
       if (i < 0) return;
       this.canvas.setPointerCapture(e.pointerId);
@@ -339,6 +468,14 @@ export class Board {
     const d = this.drag;
     if (!d) return;
     if (!d.moved && Math.hypot(fx - d.fx, fy - d.fy) < 0.3) return;
+    if (d.mine >= 0) {
+      const cell = (v) => Math.min(SIZE - 1, Math.max(0, Math.floor(v)));
+      const x = cell(fx), y = cell(fy);
+      const busy = [...this.ships.flatMap(shipCells), ...this.mines.filter((_, k) => k !== d.mine).map((m) => [m.x, m.y])];
+      Object.assign(d, { moved: true, ghost: { x, y }, ok: !busy.some(([a, b]) => a === x && b === y) });
+      this.dirty = true;
+      return;
+    }
     const s = this.ships[d.i];
     const clamp = (v, max) => Math.min(max, Math.max(0, Math.round(v)));
     const ghost = {
@@ -362,6 +499,11 @@ export class Board {
     if (!d) return;
     this.drag = null;
     this.dirty = true;
+    if (d.mine >= 0) {
+      if (!d.moved) return;
+      if (d.ok) this.mines = this.mines.with(d.mine, d.ghost);
+      return this.onPlace?.(d.ok, true);
+    }
     if (d.moved) {
       if (d.ok) this.ships = this.ships.with(d.i, d.ghost);
       this.onPlace?.(d.ok);
@@ -370,6 +512,7 @@ export class Board {
       if (turned) this.ships = this.ships.with(d.i, turned);
       if (this.ships[d.i].len > 1) this.onPlace?.(!!turned);
     }
+    this.mines = layMines(this.mines.length, this.ships, this.mines); // kema ostida qolgan mina boshqa joyga suriladi
   }
 
   // Bosilgan joy atrofida aylantiradi; sig'masa eng yaqin bo'sh joyni topadi.
@@ -390,7 +533,8 @@ export class Board {
   }
 
   fire(a) {
-    if (this.mode === 'aim' && this.shots[a.y * SIZE + a.x] === '.') this.onFire?.(a);
+    const cells = a.w ? weaponCells(a) : [[a.x, a.y]];
+    if (this.mode === 'aim' && cells.some(([x, y]) => this.shots[y * SIZE + x] === '.')) this.onFire?.(a);
   }
 
   key(e) {
@@ -398,8 +542,10 @@ export class Board {
     const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
     if (dir) {
       e.preventDefault();
-      const a = this.aim ?? { x: 4, y: 4 };
-      this.setAim(Math.min(9, Math.max(0, a.x + dir[0])), Math.min(9, Math.max(0, a.y + dir[1])));
+      const a = (this.cursor ??= { x: 4, y: 4 });
+      a.x = Math.min(9, Math.max(0, a.x + dir[0]));
+      a.y = Math.min(9, Math.max(0, a.y + dir[1]));
+      this.setAim(a.x + 0.5, a.y + 0.5);
     } else if ((e.key === 'Enter' || e.key === ' ') && this.aim) {
       e.preventDefault();
       this.fire(this.aim);
