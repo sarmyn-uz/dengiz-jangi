@@ -63,6 +63,7 @@ body[data-screen=placing] #placing, body[data-screen=battle] #battle { display: 
 .row { display: flex; gap: 12px; justify-content: center; }
 .join { display: flex; gap: 10px; }
 #home .join .btn { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 2px 10px; }
+#home #create, #home #find { flex: 1; padding-inline: 6px; font-size: 21px; white-space: nowrap; }
 #practice { flex: 1.35; }
 #openTop { flex: 1; }
 #openTop svg { width: 26px; fill: none; stroke: var(--red); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
@@ -149,7 +150,7 @@ body[data-screen=home] #leave, body:not([data-screen=home]) #meChip { display: n
 @media (max-height: 640px) {
   .view { padding-top: 48px; } 
   .desk .stack { gap: 8px; padding-top: 16px; padding-bottom: calc(2px + env(safe-area-inset-bottom)); }
-  #home .btn { min-height: 46px; } #home .join .btn { font-size: 17px; white-space: nowrap; } #create { font-size: 21px; }
+  #home .btn { min-height: 46px; } #home .join .btn { font-size: 17px; white-space: nowrap; } #home #create, #home #find { min-height: 54px; font-size: 19px; }
 }
 
 /* to'plam yig'ish */

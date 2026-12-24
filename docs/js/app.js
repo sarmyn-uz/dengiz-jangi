@@ -96,6 +96,7 @@ function goHome() {
   saveSession(null);
   state = pending = null;
   setReact(false);
+  seek(false);
   $('confirm').close();
   show('home');
   if (me) net.send(hello({ t: 'auth', dev })); // o'yindan keyingi reyting
@@ -133,8 +134,10 @@ function onError(code) {
   if (code === 'not_saved') return toast('Saqlanmadi. Birozdan keyin urinib ko‘ring.');
   if (code === 'no_session') {
     const was = session?.code;
+    const seeking = state?.open && state.phase === 'waiting' && { t: 'find', mode: state.mode };
     goHome();
-    if (was && was === linkCode) request({ t: 'join', code: linkCode });
+    if (seeking) request(seeking); // server qayta ishga tushgan: qidiruv davom etadi
+    else if (was && was === linkCode) request({ t: 'join', code: linkCode });
     else toast('Avvalgi xona yopilgan.');
     return;
   }
@@ -161,11 +164,17 @@ async function render(s) {
   setReact(s.foe && !s.foe.left);
 
   if (s.phase === 'waiting') {
+    if (prev && prev.phase !== 'waiting') toast(s.open ? 'Raqib chiqib ketdi. Boshqasini qidiryapmiz.' : 'Raqib chiqib ketdi. Boshqa do‘stingizni chaqiring.');
+    $('waitTitle').textContent = s.open ? 'Raqib qidirilyapti' : 'Do‘stingizni chaqiring';
+    $('roomCode').hidden = $('inviteBox').hidden = s.open;
+    $('seekBox').hidden = !s.open;
+    if (s.open) { seek(true); return show('waiting'); }
     $('roomCode').textContent = s.code;
     $('waitHint').textContent = `U havolani ochishi bilan ${s.mode === 'arsenal' ? 'Arsenal o‘yini' : 'o‘yin'} boshlanadi.`;
-    if (prev && prev.phase !== 'waiting') toast('Raqib chiqib ketdi. Boshqa do‘stingizni chaqiring.');
     return show('waiting');
   }
+  if (s.open && prev?.phase === 'waiting' && prev.open && s.foe) toast(`Raqib topildi: ${s.foe.name}`);
+  seek(false);
   if (s.phase === 'placing') return renderPlacing(s, prev);
 
   if (screen !== 'battle') {
@@ -196,6 +205,26 @@ async function render(s) {
     if (mine !== epoch) return;
   }
   renderBattle(s, prev);
+}
+
+// Tasodifiy raqib qidiruvi. Ping serverga "shu yerdaman" deydi: ilova fonda qotsa, raqib berilmaydi.
+let seekTimer = null, seekFrom = 0;
+function seek(on) {
+  if (on === !!seekTimer) return;
+  clearInterval(seekTimer);
+  seekTimer = null;
+  if (!on) return;
+  seekFrom = Date.now();
+  let n = 0;
+  const tick = () => {
+    const sec = Math.floor((Date.now() - seekFrom) / 1000);
+    const late = sec >= 20;
+    $('waitHint').textContent = `${MODE_NAMES[state.mode]} o‘yini, ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}` + (late ? '. Hozircha hech kim yo‘q, Kapitan esa tayyor.' : '');
+    $('seekBot').hidden = !late;
+    if (n++ % 5 === 0 && !document.hidden) net.send({ t: 'ping' });
+  };
+  tick();
+  seekTimer = setInterval(tick, 1000);
 }
 
 function renderPlacing(s, prev) {
@@ -286,7 +315,10 @@ function renderFleet(sunk) {
 
 // ---------- tugmalar ----------
 $('create').onclick = () => { request({ t: 'create', mode }); };
+$('find').onclick = () => { request({ t: 'find', mode }); };
 $('practice').onclick = () => { request({ t: 'practice', mode }); };
+$('seekBot').onclick = () => { request({ t: 'practice', mode: state.mode }); };
+$('seekStop').onclick = () => askLeave();
 $('joinForm').onsubmit = (e) => {
   e.preventDefault();
   const code = $('code').value.trim().toUpperCase();

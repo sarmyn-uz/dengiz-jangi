@@ -39,6 +39,9 @@ Render'da `BOT_TOKEN` o'zgaruvchisi kerak: server ishga tushganda botning `/star
 `DATABASE_URL` — Postgres (Neon) ulanish manzili, u ham faqat Render'da turadi. Usiz o'yin ishlaydi, lekin
 profil va reyting bo'lmaydi.
 
+## Tasodifiy raqib
+`find` so'rovi shu rejimdagi ochiq xonani (`room.open`) topadi, bo'lmasa yangisini ochib kutadi. Qidirayotgan sahifa har 5 soniyada `ping` yuboradi; 12 soniya jim qolgan o'yinchi raqib qilib berilmaydi. O'yin do'st bilan o'ynagandek reytingga yoziladi.
+
 ## Arsenal rejimi
 
 Jangdan oldin 15 tangaga to'plam yig'iladi (`docs/js/rules.js`, `WEAPONS`):

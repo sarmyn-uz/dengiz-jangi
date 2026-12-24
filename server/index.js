@@ -26,7 +26,7 @@ const cleanName = (raw) => {
   return [...name].slice(0, 20).join('');
 };
 
-export function createServer({ botToken = '', awayMs = 120_000, store = null, devLogin = false, botMs = 1300 } = {}) {
+export function createServer({ botToken = '', awayMs = 120_000, store = null, devLogin = false, botMs = 1300, seekMs = 12_000 } = {}) {
   const rooms = new Map();
 
   const server = http.createServer(async (req, res) => {
@@ -74,7 +74,7 @@ export function createServer({ botToken = '', awayMs = 120_000, store = null, de
   const send = (ws, msg) => ws?.readyState === 1 && ws.send(JSON.stringify(msg));
 
   function broadcast(room) {
-    for (const p of room.game.players) send(p.ws, { t: 'state', code: room.code, ...room.game.view(p) });
+    for (const p of room.game.players) send(p.ws, { t: 'state', code: room.code, open: !!room.open, ...room.game.view(p) });
     captainTurn(room);
   }
 
@@ -217,10 +217,33 @@ export function createServer({ botToken = '', awayMs = 120_000, store = null, de
     attach(ws, room, p);
   };
 
+  // ---------- tasodifiy raqib: room.open — egasi istalgan raqibni kutyapti ----------
+  // Sahifasi ochiq turgan o'yinchi ping yuborib turadi; jim qolgani (ilovani yopgan) raqib qilib berilmaydi.
+  function openRoom(mode, who, except) {
+    for (const room of rooms.values()) {
+      if (!room.open || room === except || room.game.mode !== mode || room.game.phase !== 'waiting') continue;
+      const [p, extra] = room.game.players.filter((q) => !q.left);
+      if (!p?.online || extra || Date.now() - p.ws.heard > seekMs) continue;
+      if (!who.tgId || p.tgId !== who.tgId) return room;
+    }
+    return null;
+  }
+
+  // Ikki kishi alohida ochiq xonalarda kutib qolgan bo'lsa (uzilish, raqib ketishi), bittaga yig'adi.
+  function merge(ws) {
+    const { room, player } = ws;
+    if (!room?.open || room.game.phase !== 'waiting') return;
+    const other = openRoom(room.game.mode, player, room);
+    if (!other) return;
+    const { tgId, name, avatar, rating } = player;
+    handlers.leave(ws);
+    enter(ws, other, { tgId, name, avatar, rating });
+  }
+
   // O'yinchi yurishidan keyin; ok=false bo'lsa sahifani haqiqiy holatga qaytaramiz.
   function moved(ws, ok) {
     const { room, player } = ws, { bot, game } = room;
-    if (!ok) return send(ws, { t: 'state', code: room.code, ...game.view(player) });
+    if (!ok) return send(ws, { t: 'state', code: room.code, open: !!room.open, ...game.view(player) });
     if (bot && game.phase === 'finished') captainReact(room, ['salute'], 1);
     else if (bot && game.last.result === 'sunk') captainReact(room, ['angry', 'shock', 'cry'], 0.4);
     broadcast(room);
@@ -228,7 +251,10 @@ export function createServer({ botToken = '', awayMs = 120_000, store = null, de
   }
 
   const handlers = {
-    ping: (ws) => send(ws, { t: 'pong' }),
+    ping(ws) {
+      send(ws, { t: 'pong' });
+      merge(ws);
+    },
     async auth(ws, m) {
       ws.user = verifyInitData(m.initData, botToken);
       if (!ws.user && devLogin && Number.isSafeInteger(m.dev)) ws.user = { id: m.dev, first_name: m.name };
@@ -262,6 +288,19 @@ export function createServer({ botToken = '', awayMs = 120_000, store = null, de
       if (ws.readyState !== 1) return;
       handlers.leave(ws);
       enter(ws, newRoom(mode), who);
+    },
+    async find(ws, m) {
+      const mode = modeOf(m);
+      const who = await identity(ws, m, mode);
+      if (ws.readyState !== 1) return;
+      handlers.leave(ws);
+      let room = openRoom(mode, who);
+      if (!room) {
+        if (rooms.size >= MAX_ROOMS) return send(ws, { t: 'error', code: 'busy' });
+        room = newRoom(mode);
+        room.open = true;
+      }
+      enter(ws, room, who);
     },
     async practice(ws, m) {
       if (rooms.size >= MAX_ROOMS) return send(ws, { t: 'error', code: 'busy' });
@@ -340,6 +379,7 @@ export function createServer({ botToken = '', awayMs = 120_000, store = null, de
 
   wss.on('connection', (ws) => {
     ws.alive = true;
+    ws.heard = Date.now();
     ws.room = ws.player = ws.user = null;
     let chain = Promise.resolve(); // xabarlar kelgan tartibida, bazani kutib bajariladi
     let budget = 30;
@@ -349,7 +389,7 @@ export function createServer({ botToken = '', awayMs = 120_000, store = null, de
     ws.on('close', () => detach(ws));
     ws.on('message', (data) => {
       ws.alive = true;
-      const now = Date.now();
+      const now = ws.heard = Date.now();
       budget = Math.min(30, budget + ((now - stamp) / 1000) * 15);
       stamp = now;
       if (--budget < 0) return ws.close(1008, 'rate');
