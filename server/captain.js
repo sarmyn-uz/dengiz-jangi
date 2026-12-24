@@ -1,4 +1,4 @@
-import { FLEET, SIDES, SIZE, airCells, radarCells, shipCells, shipInside, torpedoPath } from '../docs/js/rules.js';
+import { FLEET, SIDES, SIZE, radarCells, shipCells, shipInside, weaponCells } from '../docs/js/rules.js';
 
 export const CAPTAIN = { name: 'Kapitan', avatar: 'captain', rating: null, tgId: null, bot: true };
 
@@ -36,12 +36,18 @@ function weigh(foe) {
         if (shots[i] === '.' && (!wounded || shots[cells[k - 1]] === 'x' || shots[cells[k + 1]] === 'x')) weight[i]++;
       });
     }
-  for (const { x, y, n } of foe.scans ?? []) {
-    const cells = radarCells(x, y).map(([a, b]) => b * SIZE + a);
-    const found = cells.filter((i) => 'x#'.includes(shots[i])).length;
-    for (const i of cells) if (n === 0) weight[i] = 0; else if (found < n) weight[i] *= 3;
+  // radar ko'rgan kemalar birinchi nishon, u bo'sh degan kataklarga otilmaydi
+  const seen = new Set();
+  for (const { x, y, cells } of foe.scans ?? []) {
+    const ships = new Set(cells.map(([a, b]) => b * SIZE + a));
+    for (const [a, b] of radarCells(x, y)) {
+      const i = b * SIZE + a;
+      if (!ships.has(i)) weight[i] = 0;
+      else if (weight[i] > 0) seen.add(i);
+    }
   }
-  return { weight, wounded };
+  if (seen.size) weight.forEach((_, i) => { if (!seen.has(i)) weight[i] = 0; });
+  return { weight, wounded, spotted: seen.size > 0 };
 }
 
 export function aim(foe, random = Math.random) {
@@ -53,26 +59,23 @@ export function aim(foe, random = Math.random) {
 }
 
 export const KITS = [
-  { radar: 1, torpedo: 1, air: 1, mine: 1 }, { radar: 1, torpedo: 0, air: 2, mine: 0 },
-  { radar: 0, torpedo: 2, air: 1, mine: 0 }, { radar: 2, torpedo: 1, air: 0, mine: 3 },
+  { radar: 1, torpedo: 1, air: 0, jet: 1, mine: 3 }, { radar: 2, torpedo: 0, air: 1, jet: 1, mine: 0 },
+  { radar: 0, torpedo: 2, air: 2, jet: 0, mine: 1 }, { radar: 0, torpedo: 0, air: 0, jet: 2, mine: 1 },
 ];
 
 // Arsenal rejimida: qurol ishlatish ({ w, ... }) yoki null, ya'ni oddiy otish.
 export function pickWeapon({ me: { kit }, foe }, random = Math.random) {
   if (!kit) return null;
-  const { weight, wounded } = weigh(foe);
-  if (wounded) return null; // yaralangan kemani oddiy o'q bilan tugatadi
+  const { weight, wounded, spotted } = weigh(foe);
+  if (wounded || spotted) return null; // yaralangan yoki radarda ko'ringan kemani oddiy o'q bilan tugatadi
   const ready = Object.keys(kit).filter((w) => kit[w] > 0);
   if (!ready.length || random() > 0.4) return null;
   const w = ready[Math.floor(random() * ready.length)];
-  const sum = (cells) => cells.reduce((a, [x, y]) => a + weight[y * SIZE + x], 0);
-  const options = [];
-  if (w === 'torpedo') {
-    for (const side of SIDES) for (let i = 0; i < SIZE; i++) options.push([{ w, side, i }, sum(torpedoPath(side, i))]);
-  } else {
-    const [from, cells] = w === 'air' ? [0, airCells] : [1, radarCells];
-    for (let y = from; y < SIZE - 1; y++) for (let x = from; x < SIZE - 1; x++) options.push([{ w, x, y }, sum(cells(x, y))]);
-  }
+  const targets = [];
+  if (w === 'torpedo') for (const side of SIDES) for (let i = 0; i < SIZE; i++) targets.push({ w, side, i });
+  else for (let k = 0; k < SIZE * SIZE; k++) for (const h of w === 'jet' ? [true, false] : [true]) targets.push({ w, x: k % SIZE, y: Math.floor(k / SIZE), h });
+  const options = targets.map((q) => [q, weaponCells(q)]).filter(([, cells]) => cells)
+    .map(([q, cells]) => [q, cells.reduce((sum, [x, y]) => sum + weight[y * SIZE + x], 0)]);
   options.sort((a, b) => b[1] - a[1]);
   const [target, value] = options[Math.floor(random() * 5)];
   return value > 0 ? target : null;

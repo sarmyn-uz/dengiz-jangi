@@ -328,10 +328,11 @@ $('shuffle').onclick = () => {
 
 // ---------- arsenal ----------
 const WEAPON_INFO = {
-  radar: { name: 'Radar', text: '3×3 joydagi kema kataklarini sanaydi. Navbat sizda qoladi.', hint: '3×3 joyni tanlang' },
+  radar: { name: 'Radar', text: '3×3 joydagi kemalarni ko‘rsatadi.', hint: '3×3 joyni tanlang' },
   torpedo: { name: 'Torpeda', text: 'Chetdan suzib, yo‘lidagi birinchi kemaga tegadi.', hint: 'Chetdan yo‘l tanlang' },
   air: { name: 'Aviazarba', text: '2×2 joyni bombalaydi.', hint: '2×2 joyni tanlang' },
-  mine: { name: 'Mina', text: 'Raqib torpedasini to‘xtatadi.' },
+  jet: { name: 'Qiruvchi', text: '4×2 joyga zarba beradi. Yo‘nalishi buriladi.' },
+  mine: { name: 'Mina', text: 'Torpedani to‘xtatadi.' },
 };
 let kit = JSON.parse(localStorage.getItem('dj-kit') || 'null');
 if (!validKit(kit)) kit = { ...DEFAULT_KIT };
@@ -351,12 +352,12 @@ function stepper(w) {
     return b;
   };
   return make('li', '', icon(w, 46),
-    make('div', 'about', make('b', '', info.name, make('small', '', ` ${WEAPONS[w].cost} ball`)), make('span', '', info.text)),
+    make('div', 'about', make('b', '', info.name, make('small', '', ` ${WEAPONS[w].cost} tanga`)), make('span', '', info.text)),
     make('div', 'steps', button('−', -1), make('b', '', kit[w]), button('+', 1)));
 }
 function renderKit() {
-  $('kitLeft').textContent = `Qolgan ball: ${BUDGET - kitCost(kit)} / ${BUDGET}`;
-  $('kitList').replaceChildren(...['radar', 'torpedo', 'air', 'mine'].map(stepper));
+  $('kitLeft').textContent = `Qolgan tanga: ${BUDGET - kitCost(kit)} / ${BUDGET}`;
+  $('kitList').replaceChildren(...Object.keys(WEAPONS).map(stepper));
 }
 $('kitDone').onclick = () => {
   placeBoard.set({ mines: layMines(kit.mine, placeBoard.ships, placeBoard.mines) });
@@ -366,8 +367,8 @@ $('kitDone').onclick = () => {
 $('editKit').onclick = () => { renderKit(); show('kit'); };
 
 // Qurolni qo'lga olish: keyingi nishon oddiy o'q emas, shu qurol bo'ladi.
-function arm(w) {
-  foeBoard.set({ weapon: w, aim: null });
+function arm(w, flat = true) {
+  foeBoard.set({ weapon: w, flat, aim: null });
   for (const b of $('weapons').children) b.setAttribute('aria-pressed', b.dataset.kind === w);
 }
 function renderWeapons(s, busy = false) {
@@ -384,8 +385,12 @@ function renderWeapons(s, busy = false) {
     b.setAttribute('aria-label', `${WEAPON_INFO[w].name}, ${n} ta`);
     b.setAttribute('aria-pressed', foeBoard.weapon === w);
     b.onclick = () => {
-      arm(foeBoard.weapon === w ? null : w);
-      $('status').textContent = foeBoard.weapon ? WEAPON_INFO[w].hint : 'Sizning navbatingiz';
+      // qiruvchi: yotiq, tik, bekor; qolganlari: tanlash, bekor
+      const again = foeBoard.weapon === w;
+      if (again && w === 'jet' && foeBoard.flat) arm(w, false);
+      else arm(again ? null : w);
+      b.classList.toggle('up', w === 'jet' && foeBoard.weapon === w && !foeBoard.flat);
+      $('status').textContent = !foeBoard.weapon ? 'Sizning navbatingiz' : w === 'jet' ? (foeBoard.flat ? '4×2, burish: yana bosing' : '2×4 joyni tanlang') : WEAPON_INFO[w].hint;
       sound.play('pick');
     };
     return b;

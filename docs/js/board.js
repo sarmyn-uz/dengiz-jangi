@@ -1,4 +1,4 @@
-import { SIZE, inside, shipCells, canPlace, layMines, radarCells, torpedoPath, weaponCells } from './rules.js';
+import { SIZE, inside, shipCells, bombSize, canPlace, layMines, radarCells, torpedoPath, weaponCells } from './rules.js';
 import { burst, drawWeapon } from './weapons.js';
 import { FOAM, INK, flame, jit, line, puff, rnd, ship as drawShip, stroke, wash, water } from './sketch.js';
 
@@ -45,8 +45,9 @@ export class Board {
     this.ships = [];
     this.shots = '.'.repeat(100);
     this.mines = [];
-    this.scans = []; // radar natijalari: { x, y, n }
+    this.scans = []; // radar natijalari: { x, y, n, cells }
     this.weapon = null; // qo'ldagi maxsus qurol
+    this.flat = true; // qiruvchi zarbasi yotiq (4×2) yoki tik (2×4)
     this.effects = [];
     this.mode = 'view'; // view | aim | place
     this.aim = null;
@@ -126,7 +127,7 @@ export class Board {
 
     for (const [i, m] of this.mines.entries()) if (drag?.mine !== i) drawWeapon(c, 'mine', pad + (m.x + 0.5) * s, pad + (m.y + 0.5) * s, s * 0.4);
     for (const scan of this.scans) this.paintScan(c, scan, pad, s);
-    if (this.lastShot) this.paintCorner(c, pad + this.lastShot.x * s, pad + this.lastShot.y * s, s * (this.lastShot.size ?? 1), s);
+    if (this.lastShot) this.paintCorner(c, pad + this.lastShot.x * s, pad + this.lastShot.y * s, s, ...(this.lastShot.size ?? [1, 1]));
     if (drag?.mine >= 0) {
       c.globalAlpha = drag.ok ? 1 : 0.4;
       drawWeapon(c, 'mine', pad + (drag.ghost.x + 0.5) * s, pad + (drag.ghost.y + 0.5) * s, s * 0.5);
@@ -155,27 +156,34 @@ export class Board {
     for (const i of [lw / 2, q + t, pad]) { c.lineWidth = lw; c.strokeRect(i, i, w - 2 * i, w - 2 * i); }
   }
 
-  // Radar doirasi: burchagida kema kataklari soni. Hammasi ochilgach kerak emas.
-  paintScan(c, { x, y, n }, pad, s) {
+  // Radar doirasi: topilgan kema kataklari yashil belgi bilan, burchagida ularning soni. Hammasi ochilgach kerak emas.
+  paintScan(c, { x, y, n, cells }, pad, s) {
     if (!radarCells(x, y).some(([a, b]) => this.shots[b * SIZE + a] === '.')) return;
     const X = pad + (x - 1) * s, Y = pad + (y - 1) * s;
     c.fillStyle = 'rgba(150,226,180,.13)'; c.fillRect(X, Y, s * 3, s * 3);
     c.setLineDash([s * 0.16, s * 0.2]);
     c.strokeStyle = '#a9e6bd'; c.lineWidth = Math.max(1, s * 0.05); c.strokeRect(X + s * 0.05, Y + s * 0.05, s * 2.9, s * 2.9);
     c.setLineDash([]);
+    for (const [a, b] of cells) {
+      if (this.shots[b * SIZE + a] !== '.') continue;
+      const cx = pad + (a + 0.5) * s, cy = pad + (b + 0.5) * s;
+      wash(c, cx, cy, s * 0.62, '150,240,185', 0.75);
+      c.beginPath(); c.arc(cx, cy, s * 0.27, 0, 7); stroke(c, Math.max(2, s * 0.13), 'rgba(12,30,28,.65)'); stroke(c, Math.max(1, s * 0.07), '#c9ffdb');
+      c.beginPath(); c.arc(cx, cy, s * 0.09, 0, 7); c.fillStyle = '#eafff1'; c.fill();
+    }
     const r = Math.max(6, s * 0.3);
     c.beginPath(); c.arc(X + r * 0.8, Y + r * 0.8, r, 0, 7); c.fillStyle = '#a9e6bd'; c.fill(); stroke(c, Math.max(0.8, s * 0.04));
     c.fillStyle = INK; c.font = `800 ${r * 1.5}px "Alegreya Sans", sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
     c.fillText(n, X + r * 0.8, Y + r * 0.88);
   }
 
-  paintCorner(c, X, Y, s, unit = s) {
-    const q = unit * 0.06, l = unit * 0.24, e = s - q;
+  paintCorner(c, X, Y, s, w = 1, h = 1) {
+    const q = s * 0.06, l = s * 0.24, e = s * w - q, f = s * h - q;
     c.beginPath();
-    for (const [x, y, dx, dy] of [[q, q, 1, 1], [e, q, -1, 1], [e, e, -1, -1], [q, e, 1, -1]]) {
+    for (const [x, y, dx, dy] of [[q, q, 1, 1], [e, q, -1, 1], [e, f, -1, -1], [q, f, 1, -1]]) {
       c.moveTo(X + x + dx * l, Y + y); c.lineTo(X + x, Y + y); c.lineTo(X + x, Y + y + dy * l);
     }
-    stroke(c, Math.max(1.2, unit * 0.055), '#f3d9a0');
+    stroke(c, Math.max(1.2, s * 0.055), '#f3d9a0');
   }
 
   paintMark(c, m, x, y, s, seed) {
@@ -293,12 +301,13 @@ export class Board {
       }
       drawWeapon(c, 'torpedo', X, Y, S * 0.62, e.angle);
     } else if (e.type === 'plane') {
-      // maydonni chapdan o'ngga kesib o'tadi, nishon ustida bomba tashlaydi
-      const X = -S * 2 + (w + S * 4) * t, Y = pad + e.y * s + S * 1.2 * (0.5 - t);
+      // maydonni chapdan o'ngga (tik zarbada pastdan yuqoriga) kesib o'tadi, nishon ustida bomba tashlaydi
+      const run = -S * 2 + (w + S * 4) * t, drift = S * 0.8 * (0.5 - t);
+      const X = e.up ? pad + e.x * s + drift : run, Y = e.up ? w - run : pad + e.y * s + drift;
       c.globalAlpha = 0.28;
       c.beginPath(); c.ellipse(X - S * 0.3, Y + S * 1.4, S * 1.1, S * 0.5, 0, 0, 7); c.fillStyle = '#0c161e'; c.fill();
       c.globalAlpha = 1;
-      drawWeapon(c, 'air', X, Y, S * 1.75, -0.08);
+      drawWeapon(c, e.kind, X, Y, S * (e.kind === 'jet' ? 2.1 : 1.75), (e.up ? -Math.PI / 2 : 0) - 0.06);
     } else if (e.type === 'sonar') {
       const R = s * 1.5, a = t * Math.PI * 4;
       c.save(); c.beginPath(); c.rect(x - R, y - R, R * 2, R * 2); c.clip();
@@ -388,7 +397,7 @@ export class Board {
   }
 
   // Torpeda, aviazarba va radar.
-  async special({ x, y, weapon, side, i, hits, result }, data, onImpact) {
+  async special({ x, y, h, weapon, side, i, hits, result }, data, onImpact) {
     const show = (lastShot) => { onImpact(); this.set({ ...data, lastShot }); };
     if (weapon === 'radar') {
       if (!calm) await this.effect('sonar', x, y, 1100);
@@ -403,15 +412,17 @@ export class Board {
       if (hits.length) this.explode(x, y, result === 'sunk');
       return wait(result === 'sunk' ? 1000 : 800);
     }
+    const [cols, rows] = bombSize(weapon, h), up = rows > cols;
     if (!calm) {
-      this.effect('plane', x, y + 1, 1300);
-      await wait(250 + 90 * x);
+      this.effect('plane', x + cols / 2, y + rows / 2, 1300, { kind: weapon, up });
+      await wait(250 + 90 * (up ? SIZE - y - rows : x));
     }
-    show({ x, y, size: 2 });
-    for (const h of hits) {
-      if (h.result === 'miss') { if (!calm) this.effect('splash', h.x, h.y, 850); }
-      else this.explode(h.x, h.y, h.result === 'sunk');
-      if (!calm) await wait(90);
+    show({ x, y, size: [cols, rows] });
+    // bombalar samolyot yo'nalishi bo'yicha ketma-ket tushadi
+    for (const b of up ? hits.toSorted((p, q) => q.y - p.y) : hits.toSorted((p, q) => p.x - q.x)) {
+      if (b.result === 'miss') { if (!calm) this.effect('splash', b.x, b.y, 850); }
+      else this.explode(b.x, b.y, b.result === 'sunk');
+      if (!calm) await wait(80);
     }
     return wait(900);
   }
@@ -432,7 +443,10 @@ export class Board {
   target(fx, fy, x, y) {
     const w = this.weapon;
     const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-    if (w === 'air') return { w, x: clamp(Math.round(fx) - 1, 0, SIZE - 2), y: clamp(Math.round(fy) - 1, 0, SIZE - 2) };
+    if (w === 'air' || w === 'jet') {
+      const h = this.flat, [a, b] = bombSize(w, h);
+      return { w, x: clamp(Math.round(fx - a / 2), 0, SIZE - a), y: clamp(Math.round(fy - b / 2), 0, SIZE - b), ...(w === 'jet' && { h }) };
+    }
     if (w === 'radar') return { w, x: clamp(x, 1, SIZE - 2), y: clamp(y, 1, SIZE - 2) };
     if (w !== 'torpedo') return { x, y };
     // torpeda barmoqqa eng yaqin chetdan chiqadi

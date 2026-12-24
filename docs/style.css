@@ -138,18 +138,20 @@ body[data-screen=home] #leave, body:not([data-screen=home]) #meChip { display: n
 .steps { display: flex; align-items: center; }
 .steps b { min-width: 20px; text-align: center; font-size: 21px; font-weight: 800; font-variant-numeric: lining-nums; }
 .step { width: 40px; height: 44px; padding: 0; font: 800 27px/1 'Alegreya Sans', sans-serif; color: var(--ink); background: none; border: 0; cursor: pointer; touch-action: manipulation; }
-@media (max-height: 640px) { #kit { gap: 6px; } .kit li { padding-block: 5px; } }
+@media (max-height: 640px) { #kit { gap: 4px; } .kit canvas { scale: .85; } .kit li { padding-block: 5px; } }
 @media (max-width: 370px) { .status { font-size: 23px; } #kit { padding-inline: 8px; } .kit li { gap: 8px; } .step { width: 36px; } }
 .step:disabled { opacity: .25; }
 #placeButtons .btn { padding-inline: 16px; }
 #placeButtons { gap: 9px; }
 
 /* jangdagi qurollar qatori */
-.weapons { display: flex; gap: 8px; width: min(100%, max(240px, (var(--vh) - 206px) / 1.46)); min-width: 280px; }
+.weapons { display: flex; gap: 6px; width: min(100%, max(240px, (var(--vh) - 206px) / 1.46)); min-width: 280px; }
 .weapons button {
-  flex: 1; display: flex; align-items: center; justify-content: center; gap: 7px; height: 44px; padding: 0;
+  flex: 1; display: flex; align-items: center; justify-content: center; gap: 5px; height: 44px; padding: 0;
   font: inherit; color: var(--ink); background: #f4f5f1; border: 1.5px solid var(--ink); border-radius: 4px 3px 5px 3px; cursor: pointer; touch-action: manipulation;
 }
+.weapons canvas { transition: rotate .2s; }
+.weapons .up canvas { rotate: -56deg; }
 .weapons b { font-weight: 800; font-size: 20px; font-variant-numeric: lining-nums; }
 .weapons [aria-pressed=true] { background: #ffdf9a; box-shadow: inset 0 0 0 2px var(--ink); }
 .weapons button:disabled { opacity: .45; }

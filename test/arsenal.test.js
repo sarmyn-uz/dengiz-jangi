@@ -13,21 +13,22 @@ const fleet = () => [
   { x: 3, y: 4, len: 1, h: true }, { x: 5, y: 4, len: 1, h: true }, { x: 7, y: 4, len: 1, h: true },
   { x: 9, y: 9, len: 1, h: true },
 ];
-const KIT = { radar: 2, torpedo: 1, air: 0, mine: 3 };
+const NONE = { radar: 0, torpedo: 0, air: 0, jet: 0, mine: 0 };
+const KIT = { ...NONE, radar: 2, torpedo: 1, mine: 3 };
 function battle(kit = DEFAULT_KIT, mines = [{ x: 9, y: 4 }]) {
   const g = new Game('arsenal');
   const a = g.add({ name: 'A' }), b = g.add({ name: 'B' });
   g.nextFirst = a;
   assert.ok(g.place(a, fleet(), kit, layMines(kit.mine, fleet())));
-  assert.ok(g.place(b, fleet(), { radar: 0, torpedo: 0, air: 0, mine: mines.length }, mines));
+  assert.ok(g.place(b, fleet(), { ...NONE, mine: mines.length }, mines));
   return { g, a, b };
 }
 const at = (p, x, y) => p.shots[y * 10 + x];
 
 test('byudjet va minalar', () => {
   assert.ok(validKit(DEFAULT_KIT) && validKit(KIT) && KITS.every(validKit));
-  assert.ok(!validKit({ radar: 2, torpedo: 1, air: 1, mine: 0 }), 'byudjetdan oshgan');
-  assert.ok(!validKit({ radar: 0, torpedo: 0, air: 0, mine: 5 }) && !validKit({ radar: -1, torpedo: 0, air: 0, mine: 0 }));
+  assert.ok(!validKit({ ...NONE, jet: 2, radar: 1 }), 'byudjetdan oshgan');
+  assert.ok(validKit({ ...NONE, jet: 2, mine: 1 }) && !validKit({ ...NONE, mine: 5 }) && !validKit({ ...NONE, radar: -1 }));
   assert.ok(!validKit(null) && !validKit({}) && !validKit({ ...DEFAULT_KIT, air: 0.5 }));
   assert.ok(!validMines([{ x: 0, y: 0 }], 1, fleet()), 'kema ustida');
   assert.ok(!validMines([{ x: 9, y: 5 }, { x: 9, y: 5 }], 2, fleet()), 'takror');
@@ -68,9 +69,9 @@ test('mina cho‘kkan kema yonida ham torpedani to‘xtatadi, oddiy o‘q uni yo
 });
 
 test('aviazarba va radar', () => {
-  const { g, a, b } = battle({ radar: 1, torpedo: 0, air: 2, mine: 0 });
+  const { g, a, b } = battle({ ...NONE, radar: 1, air: 2 });
   assert.ok(g.use(a, { w: 'radar', x: 4, y: 3 })); // (3..5, 2..4): (4,2),(5,2),(3,4),(5,4)
-  assert.deepEqual([g.last.count, g.turn === a, g.view(a).foe.scans], [4, true, [{ x: 4, y: 3, n: 4 }]]);
+  assert.deepEqual([g.last.count, g.turn === a, g.view(a).foe.scans], [4, true, [{ x: 4, y: 3, n: 4, cells: [[4, 2], [5, 2], [3, 4], [5, 4]] }]]);
   assert.ok(!g.use(a, { w: 'radar', x: 4, y: 3 }));
   assert.ok(g.use(a, { w: 'air', x: 0, y: 0 }));
   assert.deepEqual([g.last.result, g.last.hits.map((h) => h.result).join()], ['hit', 'hit,hit,miss,miss']);
@@ -79,6 +80,26 @@ test('aviazarba va radar', () => {
   assert.ok(!g.use(a, { w: 'mine', x: 1, y: 1 }) && !g.use(a, { w: 'constructor' }) && !g.use(a, {}));
   assert.ok(g.use(a, { w: 'air', x: 8, y: 6 }));
   assert.equal(g.turn, b);
+});
+
+test('qiruvchi: 4×2 va 2×4', () => {
+  const { g, a, b } = battle({ ...NONE, jet: 2 });
+  for (const bad of [{ x: 7, y: 0, h: true }, { x: 0, y: 7, h: false }, { x: 0, y: 0 }, { x: 0, y: 0, h: 1 }]) assert.ok(!g.use(a, { w: 'jet', ...bad }));
+  assert.ok(g.use(a, { w: 'jet', x: 0, y: 0, h: true }));
+  assert.deepEqual([g.last.result, g.last.h, a.stats.sunk, a.kit.jet, g.turn === a], ['sunk', true, 1, 1, true]);
+  assert.ok(b.shots.slice(0, 4).every((c) => c === '#'));
+  assert.ok(g.use(a, { w: 'jet', x: 8, y: 4, h: false })); // mina (9,4) ham shu yerda
+  assert.deepEqual([g.last.hits.length, g.last.result, b.mines.length, g.turn === b], [8, 'mine', 0, true]);
+});
+
+test('kapitan radar ko‘rgan kemaga otadi, bo‘sh kataklarga otmaydi', () => {
+  for (let n = 0; n < 500; n++) {
+    const { g, a, b } = battle({ ...NONE, radar: 1, torpedo: 2 });
+    g.use(a, { w: 'radar', x: 4, y: 3 });
+    const v = g.view(a), { x, y } = aim(v.foe);
+    assert.equal(pickWeapon(v, () => 0), null);
+    assert.ok(b.ships.some((s) => shipCells(s).some(([p, q]) => p === x && q === y)), `${x},${y}`);
+  }
 });
 
 test('maxfiylik: minalar va raqib to‘plami ko‘rinmaydi', () => {
@@ -126,7 +147,7 @@ test('server: arsenal xonasi, alohida reyting', async (t) => {
   const { code } = await a.until((m) => m.t === 'joined');
   b.send({ t: 'join', code });
   await b.until((m) => m.phase === 'placing' && m.mode === 'arsenal' && m.foe.rating === 1000);
-  for (const c of [a, b]) { const ships = randomFleet(); c.send({ t: 'place', ships, kit: DEFAULT_KIT, mines: layMines(1, ships) }); }
+  for (const c of [a, b]) { const ships = randomFleet(); c.send({ t: 'place', ships, kit: DEFAULT_KIT, mines: layMines(DEFAULT_KIT.mine, ships) }); }
   await a.until((m) => m.phase === 'battle');
   const { game } = rooms.get(code);
   game.turn = game.players[0];

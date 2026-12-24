@@ -44,7 +44,7 @@ export class Game {
     if (this.phase !== 'placing' || p.ships || !validFleet(ships)) return false;
     if (this.mode === 'arsenal') {
       if (!validKit(kit) || !validMines(mines, kit.mine, ships)) return false;
-      p.kit = { radar: kit.radar, torpedo: kit.torpedo, air: kit.air };
+      p.kit = { radar: kit.radar, torpedo: kit.torpedo, air: kit.air, jet: kit.jet };
       p.mines = mines.map(({ x, y }) => ({ x, y }));
     }
     p.ships = ships.map(({ x, y, len, h }) => ({ x, y, len, h, hits: 0 }));
@@ -95,7 +95,7 @@ export class Game {
     return true;
   }
 
-  // Maxsus qurol. Radar navbatni olmaydi; torpeda va aviazarba tegsa, yana otiladi.
+  // Maxsus qurol. Radar navbatni olmaydi; torpeda va bombalar tegsa, yana otiladi.
   use(p, target) {
     const { w, side, i } = target;
     if (this.phase !== 'battle' || this.turn !== p || !p.kit || !Object.hasOwn(p.kit, w) || p.kit[w] < 1) return false;
@@ -108,10 +108,12 @@ export class Game {
 
     if (w === 'radar') {
       const alive = new Set(foe.ships.flatMap(shipCells).filter((c) => mark(c) === '.').map(String));
-      last.count = cells.filter((c) => alive.has(String(c))).length;
+      const found = cells.filter((c) => alive.has(String(c)));
+      last.count = found.length;
       last.result = 'scan';
-      foe.scans.push({ x: target.x, y: target.y, n: last.count });
-    } else if (w === 'air') {
+      foe.scans.push({ x: target.x, y: target.y, n: last.count, cells: found });
+    } else if (w === 'air' || w === 'jet') {
+      if (w === 'jet') last.h = target.h;
       for (const [x, y] of cells.filter((c) => mark(c) === '.')) {
         // oldingi bomba kemani cho'ktirib, bu katakni yopgan yoki o'yinni tugatgan bo'lishi mumkin
         if (mark([x, y]) === '.' && this.phase === 'battle') last.hits.push({ x, y, result: this.strike(p, foe, x, y) });

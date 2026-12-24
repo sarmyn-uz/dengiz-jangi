@@ -28,6 +28,21 @@ const DRAW = {
     line(c, -0.86, 0, -0.5, 0, 0.05); hatch(c, 11, (i) => [-0.62 + i * 0.06, 0.03, -0.64 + i * 0.06, 0.1]);
     shape(c, (p) => p.ellipse(0.78, 0, 0.035, 0.32, 0, 0, 7), 'rgba(20,29,37,.35)', 0.02);
   },
+  // og'ir qiruvchi: ikki motor va qo'sh dum
+  jet(c) {
+    shape(c, (p) => { p.moveTo(0.3, -0.12); p.quadraticCurveTo(0.24, -0.72, 0.1, -0.97); p.lineTo(-0.02, -0.95); p.lineTo(-0.1, 0); p.lineTo(-0.02, 0.95); p.lineTo(0.1, 0.97); p.quadraticCurveTo(0.24, 0.72, 0.3, 0.12); p.closePath(); }, '#6f7f74');
+    shape(c, (p) => p.rect(-0.92, -0.46, 0.14, 0.92), '#6f7f74');
+    for (const k of [-1, 1]) {
+      shape(c, (p) => { p.moveTo(0.62, k * 0.42); p.quadraticCurveTo(0.6, k * 0.3, 0.3, k * 0.3); p.lineTo(-0.94, k * 0.37); p.lineTo(-0.94, k * 0.46); p.lineTo(0.3, k * 0.53); p.quadraticCurveTo(0.6, k * 0.53, 0.62, k * 0.42); }, '#8d9b8d');
+      shape(c, (p) => p.ellipse(0.66, k * 0.42, 0.035, 0.24, 0, 0, 7), 'rgba(20,29,37,.35)', 0.02);
+      shape(c, (p) => p.arc(0.08, k * 0.76, 0.11, 0, 7), PALE, 0.03); shape(c, (p) => p.arc(0.08, k * 0.76, 0.048, 0, 7), RED, 0);
+      hatch(c, 13, (i) => [-0.8 + i * 0.08, k * 0.42 + 0.02, -0.82 + i * 0.08, k * 0.42 + 0.075]);
+      shape(c, (p) => { p.moveTo(-0.96, k * 0.415 - 0.035); p.lineTo(-0.68, k * 0.415); p.lineTo(-0.96, k * 0.415 + 0.035); p.closePath(); }, RED, 0.025);
+    }
+    shape(c, (p) => { p.moveTo(0.92, 0); p.quadraticCurveTo(0.84, -0.13, 0.4, -0.14); p.quadraticCurveTo(-0.1, -0.13, -0.34, 0); p.quadraticCurveTo(-0.1, 0.13, 0.4, 0.14); p.quadraticCurveTo(0.84, 0.13, 0.92, 0); }, '#a3b0a2');
+    shape(c, (p) => p.ellipse(0.24, 0, 0.2, 0.08, 0, 0, 7), '#5f8792', 0.035);
+    for (const y of [-0.05, 0.05]) line(c, 0.84, y, 1.02, y, 0.035);
+  },
   radar(c) {
     shape(c, (p) => p.arc(0, 0, 0.86, 0, 7), BRASS); shape(c, (p) => p.arc(0, 0, 0.72, 0, 7), '#1f4a4c', 0.04);
     c.save(); c.beginPath(); c.arc(0, 0, 0.7, 0, 7); c.clip();
@@ -62,7 +77,7 @@ export function icon(kind, size) {
   el.width = el.height = Math.round(size * d);
   el.style.width = el.style.height = `${size}px`;
   const c = el.getContext('2d');
-  drawWeapon(c, kind, el.width / 2, el.height / 2, el.width / 2.08, kind === 'torpedo' || kind === 'air' ? -0.6 : 0);
+  drawWeapon(c, kind, el.width / 2, el.height / 2, el.width / 2.08, ['torpedo', 'air', 'jet'].includes(kind) ? -0.6 : 0);
   return el;
 }
 

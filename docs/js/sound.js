@@ -66,6 +66,7 @@ const SOUNDS = {
   sunk: () => { SOUNDS.hit(); noise(0.9, 900, 60, 0.7, 0.18); tone('sawtooth', 420, 70, 0.8, 0.1, 0.15); },
   torpedo: () => { noise(1, 500, 1400, 0.25); tone('sawtooth', 70, 130, 0.9, 0.08); },
   air: () => { tone('sawtooth', 95, 150, 0.6, 0.12); tone('sawtooth', 150, 80, 0.7, 0.12, 0.55); tone('sine', 1500, 400, 0.5, 0.05, 0.2); },
+  jet: () => { SOUNDS.air(); noise(1.1, 300, 1100, 0.3); tone('sawtooth', 120, 210, 0.9, 0.1, 0.1); },
   radar: () => [0, 0.5].forEach((at) => tone('sine', 1250, 1180, 0.45, 0.16, at)),
   scan: () => tone('sine', 880, 1320, 0.18, 0.15),
   mine: () => { SOUNDS.hit(); noise(0.6, 3000, 300, 0.3, 0.1); },

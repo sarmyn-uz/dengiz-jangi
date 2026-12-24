@@ -41,14 +41,15 @@ profil va reyting bo'lmaydi.
 
 ## Arsenal rejimi
 
-Jangdan oldin 10 ballga to'plam yig'iladi (`docs/js/rules.js`, `WEAPONS`):
+Jangdan oldin 15 tangaga to'plam yig'iladi (`docs/js/rules.js`, `WEAPONS`):
 
-- Radar (2): 3×3 joydagi ochilmagan kema kataklari soni. Navbatni olmaydi.
+- Radar (2): 3×3 joydagi ochilmagan kema kataklarini belgilab ko'rsatadi. Navbatni olmaydi.
 - Torpeda (3): tanlangan chetdan suzadi, birinchi kema yoki minada portlaydi, o'tgan kataklari bo'sh deb ochiladi.
 - Aviazarba (4): 2×2 joy.
+- Qiruvchi (7): 4×2 yoki 2×4 joy, yo'nalishi buriladi.
 - Mina (1): faqat o'z maydonida, torpedani to'xtatadi. Oddiy o'q ham uni yo'q qiladi.
 
-Torpeda va aviazarba tegsa yana otiladi, tegmasa navbat o'tadi. Raqib to'plami va minalari unga ko'rsatilmaydi.
+Torpeda va bombalar tegsa yana otiladi, tegmasa navbat o'tadi. Raqib to'plami va minalari unga ko'rsatilmaydi.
 
 ## Reyting
 

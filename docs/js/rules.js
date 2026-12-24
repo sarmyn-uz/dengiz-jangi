@@ -62,14 +62,15 @@ export function randomFleet() {
 
 // ---------- Arsenal rejimi ----------
 export const MODES = ['classic', 'arsenal'];
-export const BUDGET = 10;
+export const BUDGET = 15; // tanga
 export const WEAPONS = {
   radar: { cost: 2, max: 2 },
   torpedo: { cost: 3, max: 3 },
   air: { cost: 4, max: 2 },
+  jet: { cost: 7, max: 2 },
   mine: { cost: 1, max: 4 },
 };
-export const DEFAULT_KIT = { radar: 1, torpedo: 1, air: 1, mine: 1 };
+export const DEFAULT_KIT = { radar: 1, torpedo: 1, air: 0, jet: 1, mine: 3 };
 export const kitCost = (kit) => Object.keys(WEAPONS).reduce((sum, w) => sum + WEAPONS[w].cost * kit[w], 0);
 export const validKit = (kit) => !!kit && typeof kit === 'object'
   && Object.entries(WEAPONS).every(([w, { max }]) => Number.isInteger(kit[w]) && kit[w] >= 0 && kit[w] <= max)
@@ -106,14 +107,18 @@ export const torpedoPath = (side, i) => Array.from({ length: SIZE }, (_, k) => {
   const far = SIZE - 1 - k;
   return { l: [k, i], r: [far, i], t: [i, k], b: [i, far] }[side];
 });
-const square = (x, y, n) => Array.from({ length: n * n }, (_, k) => [x + (k % n), y + Math.floor(k / n)]);
-export const airCells = (x, y) => square(x, y, 2); // (x, y) chap yuqori katak
-export const radarCells = (x, y) => square(x - 1, y - 1, 3); // (x, y) markaz
+const block = (x, y, w, h) => Array.from({ length: w * h }, (_, k) => [x + (k % w), y + Math.floor(k / w)]);
+export const radarCells = (x, y) => block(x - 1, y - 1, 3, 3); // (x, y) markaz
+// Bombardimon o'lchami [eni, bo'yi]; h=true yotiq. (x, y) chap yuqori katak.
+export const bombSize = (w, h) => (w === 'air' ? [2, 2] : h ? [4, 2] : [2, 4]);
 
 // Qurol qamrab oladigan kataklar; nishon noto'g'ri bo'lsa null.
-export function weaponCells({ w, x, y, side, i }) {
+export function weaponCells({ w, x, y, h, side, i }) {
   const within = (v, a, b) => Number.isInteger(v) && v >= a && v <= b;
-  if (w === 'air') return within(x, 0, SIZE - 2) && within(y, 0, SIZE - 2) ? airCells(x, y) : null;
+  if (w === 'air' || (w === 'jet' && typeof h === 'boolean')) {
+    const [a, b] = bombSize(w, h);
+    return within(x, 0, SIZE - a) && within(y, 0, SIZE - b) ? block(x, y, a, b) : null;
+  }
   if (w === 'radar') return within(x, 1, SIZE - 2) && within(y, 1, SIZE - 2) ? radarCells(x, y) : null;
   if (w === 'torpedo') return SIDES.includes(side) && within(i, 0, SIZE - 1) ? torpedoPath(side, i) : null;
   return null;
